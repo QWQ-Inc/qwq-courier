@@ -14,6 +14,7 @@ import { sendTencentSms } from "./providers/tencent-sms";
 import { sendVolcSms } from "./providers/volc-sms";
 import { sendWechatMp } from "./providers/wechat-mp";
 import { sendWecom } from "./providers/wecom";
+import { assertPublicHttpUrl } from "./ssrf";
 
 export type { ChannelConfig, DispatchPayload, SendResult } from "./types";
 export { renderTemplate } from "./types";
@@ -22,18 +23,10 @@ export { renderTemplate } from "./types";
 async function sendWebhook(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
   const url = config.url;
   if (!url) return { ok: false, error: "缺少 Webhook 地址 / Missing webhook URL" };
+  const ssrf = await assertPublicHttpUrl(url);
+  if (ssrf) return { ok: false, error: ssrf };
   const method = (config.method || "POST").toUpperCase();
   const vars = mergedVars(payload);
-
-  const body =
-    config.bodyTemplate && config.bodyTemplate.trim()
-      ? renderTemplate(config.bodyTemplate, vars)
-      : JSON.stringify({
-          to: payload.to,
-          subject: payload.subject,
-          content: payload.content,
-          ...(payload.variables ?? {}),
-        });
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (config.headers) {
@@ -43,6 +36,20 @@ async function sendWebhook(config: ChannelConfig, payload: DispatchPayload): Pro
       return { ok: false, error: "自定义请求头不是合法 JSON / Invalid headers JSON" };
     }
   }
+
+  // 发送 JSON 时，模板变量按 JSON 字符串转义，防止 content 里的引号破坏/注入出站结构
+  const ctype = String(headers["Content-Type"] ?? headers["content-type"] ?? "").toLowerCase();
+  const asJson = ctype.includes("json");
+  const body =
+    config.bodyTemplate && config.bodyTemplate.trim()
+      ? renderTemplate(config.bodyTemplate, vars, asJson)
+      : JSON.stringify({
+          to: payload.to,
+          subject: payload.subject,
+          content: payload.content,
+          ...(payload.variables ?? {}),
+        });
+
   if (config.secret) {
     headers["X-Signature"] = createHmac("sha256", config.secret).update(body).digest("hex");
   }
@@ -53,6 +60,7 @@ async function sendWebhook(config: ChannelConfig, payload: DispatchPayload): Pro
       headers,
       body: method === "GET" ? undefined : body,
       cache: "no-store",
+      redirect: "error", // 禁止经 3xx 跳转到内网，绕过 SSRF 预检
     });
     const text = await res.text().catch(() => "");
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, info: text.slice(0, 500) };
@@ -66,6 +74,8 @@ async function sendWebhook(config: ChannelConfig, payload: DispatchPayload): Pro
 async function sendFeishu(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
   const url = config.webhook;
   if (!url) return { ok: false, error: "缺少飞书 Webhook / Missing Feishu webhook" };
+  const ssrf = await assertPublicHttpUrl(url);
+  if (ssrf) return { ok: false, error: ssrf };
   const body: Record<string, unknown> = { msg_type: "text", content: { text: payload.content } };
   if (config.secret) {
     const timestamp = Math.floor(Date.now() / 1000).toString();
@@ -79,6 +89,7 @@ async function sendFeishu(config: ChannelConfig, payload: DispatchPayload): Prom
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
+      redirect: "error",
     });
     const data = (await res.json().catch(() => null)) as { code?: number; msg?: string } | null;
     if (data && typeof data.code === "number" && data.code !== 0) {
@@ -94,6 +105,8 @@ async function sendFeishu(config: ChannelConfig, payload: DispatchPayload): Prom
 async function sendDingtalk(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
   let url = config.webhook;
   if (!url) return { ok: false, error: "缺少钉钉 Webhook / Missing DingTalk webhook" };
+  const ssrf = await assertPublicHttpUrl(url);
+  if (ssrf) return { ok: false, error: ssrf };
   if (config.secret) {
     const timestamp = Date.now().toString();
     const sign = encodeURIComponent(
@@ -108,6 +121,7 @@ async function sendDingtalk(config: ChannelConfig, payload: DispatchPayload): Pr
       headers: { "Content-Type": "application/json" },
       body,
       cache: "no-store",
+      redirect: "error",
     });
     const data = (await res.json().catch(() => null)) as { errcode?: number; errmsg?: string } | null;
     if (data && typeof data.errcode === "number" && data.errcode !== 0) {

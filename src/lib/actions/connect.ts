@@ -5,10 +5,11 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccessFeature } from "@/lib/permissions";
+import { canAccessFeature, allowedMethods } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { METHOD_KEYS, type MethodKey } from "@/lib/constants";
+import { clientIpFromHeaders } from "@/lib/client-ip";
 import {
   validateRedirectUri,
   appendQuery,
@@ -19,9 +20,8 @@ import {
 export type ConnectState = { error?: string } | undefined;
 
 function ipFromHeaders(h: Headers): string {
-  const xff = h.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
-  return h.get("x-real-ip") || "unknown";
+  // 按可信代理跳数从右侧取，避免 X-Forwarded-For 最左段被伪造绕过限速
+  return clientIpFromHeaders(h) || "unknown";
 }
 
 /** 批准连接：生成一次性授权码并 302 回跳到 redirect_uri?code=&state= */
@@ -40,10 +40,15 @@ export async function approveConnectAction(_prev: ConnectState, fd: FormData): P
   const codeChallenge = String(fd.get("code_challenge") ?? "");
   const method = String(fd.get("code_challenge_method") ?? "");
   const keyName = (String(fd.get("key_name") ?? "").trim() || `${clientName} 连接`).slice(0, 120);
-  const methods = fd
+  let methods = fd
     .getAll("methods")
     .map(String)
     .filter((m) => METHOD_KEYS.includes(m as MethodKey));
+
+  // 批准人自身受限于某些分发方式时，签发的密钥不得超出其允许范围（服务端强制收敛，
+  // 不信任页面提交的 methods）
+  const allowed = allowedMethods(user);
+  if (allowed !== null) methods = methods.filter((m) => allowed.includes(m));
 
   // 防御性再校验（页面已校验过）：任何不对都不回跳
   const redirectUri = validateRedirectUri(redirectUriRaw);

@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "./db";
 import { hashApiKey } from "./hash";
 import { getDefaultTestRateLimit } from "./settings";
+import { clientIpFromRequest } from "./client-ip";
+import { hitRateLimit } from "./rate-limit";
 
 type ApiKeyRecord = Awaited<ReturnType<typeof prisma.apiKey.findUnique>>;
 
@@ -10,9 +12,8 @@ export type ApiAuthResult =
   | { ok: false; status: number; error: string };
 
 export function getClientIp(req: Request): string | null {
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
-  return req.headers.get("x-real-ip");
+  // 按可信代理跳数从右侧取真实客户端 IP，避免 X-Forwarded-For 最左段被伪造
+  return clientIpFromRequest(req);
 }
 
 export function extractBearer(req: Request): string | null {
@@ -81,21 +82,15 @@ export async function authenticateRawKey(raw: string, req: Request): Promise<Api
     }
   }
 
-  // 测试密钥：慢速限制
+  // 测试密钥：慢速限制。用进程内原子计数（检查+自增无 await），消除并发 TOCTOU 竞态
   if (key.type === "TEST") {
     const limit = key.rateLimitPerMin ?? (await getDefaultTestRateLimit());
-    if (limit && limit > 0) {
-      const since = new Date(Date.now() - 60_000);
-      const count = await prisma.callLog.count({
-        where: { apiKeyId: key.id, createdAt: { gte: since } },
-      });
-      if (count >= limit) {
-        return {
-          ok: false,
-          status: 429,
-          error: `超出测试密钥限速（每分钟 ${limit} 次）/ rate limit exceeded (${limit}/min)`,
-        };
-      }
+    if (limit && limit > 0 && hitRateLimit(`apikey:${key.id}`, limit, 60_000)) {
+      return {
+        ok: false,
+        status: 429,
+        error: `超出测试密钥限速（每分钟 ${limit} 次）/ rate limit exceeded (${limit}/min)`,
+      };
     }
   }
 

@@ -1,11 +1,10 @@
 import { SignJWT, jwtVerify } from "jose";
+import { resolveAuthSecret } from "./secret";
 
 // 登录会话：签名后的 JWT，存在 httpOnly Cookie 里
 export const SESSION_COOKIE = "qwq_session";
 
-const secret = new TextEncoder().encode(
-  process.env.AUTH_SECRET ?? "dev-insecure-secret-change-me",
-);
+const secret = new TextEncoder().encode(resolveAuthSecret());
 
 export type SessionPayload = {
   uid: string;

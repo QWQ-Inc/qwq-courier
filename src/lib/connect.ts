@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "crypto";
 import { getSystemConfig } from "@/lib/system-config";
+import { clientIpFromRequest } from "@/lib/client-ip";
 
 // 外部平台「一键连接」(OAuth 2.0 授权码 + PKCE) 公共逻辑。
 
@@ -78,7 +79,6 @@ export function rateLimited(bucket: string, ip: string, limit: number, windowMs 
 }
 
 export function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
-  return req.headers.get("x-real-ip") || "unknown";
+  // 按可信代理跳数从右侧取，避免 X-Forwarded-For 最左段被伪造绕过限速
+  return clientIpFromRequest(req) || "unknown";
 }

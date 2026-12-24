@@ -12,6 +12,14 @@ import { verifySsoPendingToken, SSO_PENDING_COOKIE } from "@/lib/session";
 
 export type ActionState = { error?: string } | undefined;
 
+/** 登录后跳转白名单：仅允许站内同源路径，挡掉 //evil.com、/\evil.com、绝对 URL 等开放重定向 */
+function safeNext(raw: string): string {
+  const next = String(raw ?? "").trim();
+  if (!next.startsWith("/")) return "/";
+  if (next.length >= 2 && (next[1] === "/" || next[1] === "\\")) return "/";
+  return next;
+}
+
 /** 首次安装：创建拥有者账号 */
 export async function createOwnerAction(
   _prev: ActionState,
@@ -69,8 +77,7 @@ export async function loginAction(
 
   await setSession({ uid: user.id, role: user.role, name: user.displayName ?? user.username });
 
-  const next = String(formData.get("next") ?? "/");
-  redirect(next.startsWith("/") ? next : "/");
+  redirect(safeNext(String(formData.get("next") ?? "/")));
 }
 
 /** qwq-sso 未绑定引导：用平台账号登录并把当前 SSO 身份绑定到该账号 */

@@ -6,6 +6,7 @@ import {
   createCipheriv,
   createDecipheriv,
 } from "crypto";
+import { resolveAuthSecret } from "./secret";
 
 // ---------- 密码哈希（scrypt，Node 内置，无需第三方原生库）----------
 
@@ -34,9 +35,7 @@ export function hashApiKey(raw: string): string {
 // ---------- 可逆加密（AES-256-GCM，密钥由 AUTH_SECRET 派生）----------
 // 用于「受限权限」API 密钥的重复查看；全权限密钥不加密保存。
 
-const ENC_KEY = createHash("sha256")
-  .update(process.env.AUTH_SECRET ?? "dev-insecure-secret-change-me")
-  .digest();
+const ENC_KEY = createHash("sha256").update(resolveAuthSecret()).digest();
 
 export function encryptSecret(plain: string): string {
   const iv = randomBytes(12);

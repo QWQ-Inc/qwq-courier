@@ -17,8 +17,12 @@ export default async function ApiKeysPage() {
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   const baseUrl = `${proto}://${host}`;
 
+  // IAM 子账号只看自己名下的密钥；OWNER/ADMIN 看全部
   const [rawKeys, defaultRateLimit] = await Promise.all([
-    prisma.apiKey.findMany({ orderBy: { createdAt: "desc" } }),
+    prisma.apiKey.findMany({
+      where: user.role === "IAM" ? { userId: user.id } : undefined,
+      orderBy: { createdAt: "desc" },
+    }),
     getDefaultTestRateLimit(),
   ]);
 

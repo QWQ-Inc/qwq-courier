@@ -1,10 +1,13 @@
 import "server-only";
 import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
+import { assertPublicHttpUrl } from "../ssrf";
 
 // 企业微信群机器人。支持 text / markdown，按返回的 errcode 判定成功。
 export async function sendWecom(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
   const url = config.webhook;
   if (!url) return { ok: false, error: "缺少企业微信 Webhook / Missing WeCom webhook" };
+  const ssrf = await assertPublicHttpUrl(url);
+  if (ssrf) return { ok: false, error: ssrf };
 
   const isMarkdown = (config.msgtype || "text").toLowerCase() === "markdown";
   const body = isMarkdown
@@ -17,6 +20,7 @@ export async function sendWecom(config: ChannelConfig, payload: DispatchPayload)
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
+      redirect: "error",
     });
     const data = (await res.json().catch(() => null)) as { errcode?: number; errmsg?: string } | null;
     if (data && typeof data.errcode === "number" && data.errcode !== 0) {

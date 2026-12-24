@@ -90,8 +90,11 @@ export async function adminDeleteSsoUserAction(fd: FormData) {
   if (id === user.id) return; // 不能删自己
   const target = await prisma.user.findUnique({ where: { id } });
   if (!target) return;
-  // 只允许删「靠 SSO 建出来、且不是拥有者」的账号，避免误删真人账号
+  // 严格限定为「真正的 SSO 影子号」：绑了 SSO 且没有本地密码的空账号。
+  // 否则本操作会沦为「删任意非 OWNER 用户」——可删掉其他管理员或别人名下的
+  // 带密码子账号（含级联删除其 API 密钥），远超本意。
   if (target.role === "OWNER") return;
+  if (!target.ssoSubject || target.passwordHash) return;
   await prisma.user.delete({ where: { id } });
   await logOperation(user, "iam.delete", `${target.username}（SSO 影子账号）`);
   revalidatePath("/system");
