@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { isSsoEnabled } from "@/lib/sso";
+import { hasRecoveryCodes } from "@/lib/setup-state";
 import { getI18n } from "@/lib/i18n/server";
 import { AuthShell } from "@/components/auth-shell";
 import { LoginForm } from "@/components/login-form";
@@ -20,11 +21,16 @@ export default async function LoginPage({
   if (session) redirect("/");
 
   const { dict } = await getI18n();
-  const ssoEnabled = await isSsoEnabled();
+  const [ssoEnabled, recoverEnabled] = await Promise.all([isSsoEnabled(), hasRecoveryCodes()]);
 
   return (
     <AuthShell title={dict.auth.welcomeBack} subtitle={dict.auth.loginSubtitle}>
-      <LoginForm next={sp.next ?? "/"} ssoEnabled={ssoEnabled} error={sp.error} />
+      <LoginForm
+        next={sp.next ?? "/"}
+        ssoEnabled={ssoEnabled}
+        recoverEnabled={recoverEnabled}
+        error={sp.error}
+      />
     </AuthShell>
   );
 }

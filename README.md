@@ -138,7 +138,7 @@ npx.cmd zeabur@latest template create -f zeabur.yaml
 
 | 变量 | 说明 |
 |------|------|
-| `AUTH_SECRET` | **必填**，随机 64 位十六进制串（`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`） |
+| `AUTH_SECRET` | **选填**。不设时首次启动会自动生成一枚强密钥并持久化（存库/数据卷，重启不变），零配置即可跑。要在多实例间共享或便于迁移再手动设（随机 64 位十六进制：`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`，设了就优先用它） |
 | `DATABASE_URL` | 默认 `file:/data/qwq.db`（SQLite，需把 `/data` 挂成持久卷）；或填 Postgres 连接串 |
 | `APP_URL` | 你的公开访问地址（SSO 回调靠它拼接） |
 
@@ -147,7 +147,7 @@ npx.cmd zeabur@latest template create -f zeabur.yaml
 
 ```bash
 # 本地/自托管快速起（docker compose，自带持久卷）
-docker compose up -d        # 记得先改 docker-compose.yml 里的 AUTH_SECRET
+docker compose up -d        # AUTH_SECRET 不设会自动生成并持久化；首次设置的安装码看容器日志
 
 # 或手动构建运行
 docker build -t qwq-courier .
@@ -178,6 +178,21 @@ kubectl apply -f k8s/qwq-courier.yaml
 > SQLite 为单写入：清单已固定 `replicas: 1` + `Recreate` 策略 + `ReadWriteOnce` 卷，避免多 Pod 抢挂。
 > 需要水平扩缩/多副本就改用 Postgres。对外暴露按你集群的 Ingress/Gateway 配置（Service 名 `qwq-courier`，端口 80 → 容器 3000）。
 
+## 首次设置（安装码 + 恢复码）
+
+部署后第一次打开网站，会进入**首次设置向导**：
+
+1. **拿安装码**：服务首次启动时会在**启动日志**（容器日志 / 控制台 / 平台日志面板）打印一枚
+   `安装码 / SETUP CODE: xxxx-xxxx-xxxx`。它用于验明「你是部署者」，防止陌生人抢先创建管理员。
+   没看到就重启一次服务，日志会再打印（创建管理员后此码立即失效）。
+2. **填安装码 + 建管理员**：在首次设置页填入安装码，创建拥有者（OWNER）账号。
+3. **保存恢复码**：创建成功后会显示 **10 枚一次性恢复码**，每个只能用一次，用于忘记密码时登录找回
+   （登录页「忘记密码？用恢复码找回」）。**请离线妥善保存，它们不会再完整显示。**
+
+> 这些实例本地安全材料（主密钥 `auth.secret`、恢复码 `auth.recovery`、安装码 `setup.code`）
+> **既不随「数据迁移」导出外带，也不会被「清空后导入」删除**；恢复码只存哈希（128 位熵、不可爆破）。
+> 因此迁移到新实例后恢复码不会带过去（新实例的 OWNER 仍可用迁移过来的密码登录）。
+
 ## 部署到 Zeabur（手动）
 
 推荐 **SQLite + 持久磁盘**：代码零改动，本地与线上完全一致，适合内部工具。
@@ -187,12 +202,12 @@ kubectl apply -f k8s/qwq-courier.yaml
    服务 → **Volumes** → 新增一块盘，**挂载路径填 `/data`**。
 3. **配置环境变量**（服务 → **Variables**）：
    - `DATABASE_URL` = `file:/data/prod.db` ← 必须指向磁盘挂载目录
-   - `AUTH_SECRET` = 随机 64 位十六进制串
-     （生成：`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`）
    - `APP_URL` = 你的线上域名
+   - （可选）`AUTH_SECRET`：不设会自动生成并持久化到磁盘；要便于迁移可设随机 64 位十六进制串
+     （生成：`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`）
    - （可选）`QWQ_SSO_*`：用 SSO 时填；生产用 `sk_live_` 并设 `QWQ_SSO_ALLOWED_EMAILS`
 4. **重新部署**。启动时会自动建表（`start` 脚本已包含 `prisma db push`）。
-5. 打开线上域名，创建管理员账号即可。
+5. 打开线上域名，按**首次设置向导**操作（安装码见启动日志，见上文「首次设置」一节）。
 
 > 线上是全新空库，本地配好的渠道**不会**带过去，需在线上重新配一次。
 
@@ -215,7 +230,8 @@ kubectl apply -f k8s/qwq-courier.yaml
 - **导出**：下载 JSON，含用户(含 IAM/权限/SSO 绑定)、文件夹、分组、渠道(含凭证)、模板、API 密钥、系统设置；
   勾「包含日志」才带调用/操作日志(量大)。接口 `GET /api/export/data[?logs=1]`。
 - **导入**：上传该 JSON。默认**按 id 合并**(已存在则更新)，适合导进全新实例；
-  勾「清空后导入」则先删后覆盖(危险，带二次确认)。完成后按表显示成功/跳过计数。
+  勾「清空后导入」则先删后覆盖(危险，带二次确认)——但会**保留实例本地安全材料**(主密钥/恢复码/安装码)不被清掉。
+  完成后按表显示成功/跳过计数。
 
 **搬家步骤（旧实例 → 新实例）：**
 
@@ -234,7 +250,8 @@ kubectl apply -f k8s/qwq-courier.yaml
 
 ## 安全提示
 
-- **务必设置随机的 `AUTH_SECRET`**（默认值仅用于本地）。
+- **`AUTH_SECRET`**：生产不设会自动生成强密钥并持久化（零配置、重启不变）；开发环境未设时用固定开发默认值。要在多实例共享或便于迁移再手动设。
+- **首次设置**靠启动日志里的**安装码**验明部署者身份，并给出一次性**恢复码**——妥善保存恢复码。
 - qwq-sso 生产用 `sk_live_` 密钥，并用 `QWQ_SSO_ALLOWED_EMAILS` 限定可登录邮箱。
 - 生产密钥务必设置可信 IP 白名单。
 

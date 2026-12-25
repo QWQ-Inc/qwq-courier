@@ -11,7 +11,7 @@ const inputCls =
 export function SetupForm() {
   const { dict } = useI18n();
   const t = dict.auth;
-  const { bind } = useFormValues({ email: "", username: "", password: "" });
+  const { bind } = useFormValues({ setupCode: "", email: "", username: "", password: "" });
   const [state, action, pending] = useActionState<ActionState, FormData>(
     createOwnerAction,
     undefined,
@@ -19,6 +19,19 @@ export function SetupForm() {
 
   return (
     <form action={action} className="space-y-4">
+      <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800">
+        {t.setupCodeHint}
+      </div>
+      <div>
+        <label className="mb-1.5 block text-sm font-medium text-slate-700">{t.setupCode}</label>
+        <input
+          name="setupCode"
+          {...bind("setupCode")}
+          placeholder={t.setupCodePlaceholder}
+          autoComplete="off"
+          className={`${inputCls} font-mono tracking-wide`}
+        />
+      </div>
       <div>
         <label className="mb-1.5 block text-sm font-medium text-slate-700">{t.email}</label>
         <input name="email" type="email" {...bind("email")} placeholder={t.emailPlaceholder} className={inputCls} />

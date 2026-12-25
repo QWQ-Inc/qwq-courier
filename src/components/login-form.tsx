@@ -12,10 +12,12 @@ const inputCls =
 export function LoginForm({
   next,
   ssoEnabled,
+  recoverEnabled,
   error,
 }: {
   next: string;
   ssoEnabled: boolean;
+  recoverEnabled: boolean;
   error?: string;
 }) {
   const { dict } = useI18n();
@@ -99,6 +101,15 @@ export function LoginForm({
         {t.ssoLogin}
         {!ssoEnabled && t.ssoNotConfigured}
       </a>
+
+      {recoverEnabled && (
+        <a
+          href="/recover"
+          className="block text-center text-xs text-slate-400 transition hover:text-slate-600"
+        >
+          {t.recoverLink}
+        </a>
+      )}
     </div>
   );
 }

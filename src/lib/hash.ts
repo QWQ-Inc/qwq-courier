@@ -35,11 +35,16 @@ export function hashApiKey(raw: string): string {
 // ---------- 可逆加密（AES-256-GCM，密钥由 AUTH_SECRET 派生）----------
 // 用于「受限权限」API 密钥的重复查看；全权限密钥不加密保存。
 
-const ENC_KEY = createHash("sha256").update(resolveAuthSecret()).digest();
+// 惰性求值：启动期自举会把生效密钥写进 process.env.AUTH_SECRET，首次用到（请求期）时才派生并缓存。
+let _encKey: Buffer | null = null;
+function encKey(): Buffer {
+  if (!_encKey) _encKey = createHash("sha256").update(resolveAuthSecret()).digest();
+  return _encKey;
+}
 
 export function encryptSecret(plain: string): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", ENC_KEY, iv);
+  const cipher = createCipheriv("aes-256-gcm", encKey(), iv);
   const enc = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return [iv.toString("base64"), cipher.getAuthTag().toString("base64"), enc.toString("base64")].join(".");
 }
@@ -47,7 +52,7 @@ export function encryptSecret(plain: string): string {
 export function decryptSecret(payload: string): string | null {
   try {
     const [ivB, tagB, encB] = payload.split(".");
-    const decipher = createDecipheriv("aes-256-gcm", ENC_KEY, Buffer.from(ivB, "base64"));
+    const decipher = createDecipheriv("aes-256-gcm", encKey(), Buffer.from(ivB, "base64"));
     decipher.setAuthTag(Buffer.from(tagB, "base64"));
     return Buffer.concat([
       decipher.update(Buffer.from(encB, "base64")),

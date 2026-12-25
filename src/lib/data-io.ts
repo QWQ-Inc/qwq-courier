@@ -6,6 +6,12 @@ import { prisma } from "@/lib/db";
 
 export const EXPORT_VERSION = 1;
 
+// 实例本地安全材料：绝不随导出外带，也绝不被数据导入删除/覆盖（与 DB 同生共死）。
+//  - auth.secret：会话签名 + 受限密钥 AES 加密的根密钥；外带=可伪造会话/解密，被删=重启后重新生成致旧密文全不可解。
+//  - auth.recovery：恢复码（只存哈希，绑 userId）；外带会把 OWNER 接管能力复制进每份备份。
+//  - setup.code：首次设置安装码（仅建管理员前有意义）。
+export const PROTECTED_SETTING_KEYS = ["auth.secret", "auth.recovery", "setup.code"];
+
 export type ExportBundle = {
   app: "qwq-courier";
   version: number;
@@ -36,6 +42,11 @@ export async function exportAllData(includeLogs: boolean): Promise<ExportBundle>
     prisma.setting.findMany(),
   ]);
 
+  // 实例本地安全材料绝不外带（见 PROTECTED_SETTING_KEYS）：主密钥泄露即可伪造会话/解出受限密钥明文；
+  // 恢复码外带会把 OWNER 接管能力复制进每份备份（恢复码仅 128 位熵、哈希不可爆破，但不应随备份流转）。
+  const excluded = new Set(PROTECTED_SETTING_KEYS);
+  const safeSettings = settings.filter((s) => !excluded.has(s.key));
+
   const data: Record<string, unknown[]> = {
     users,
     folders,
@@ -43,7 +54,7 @@ export async function exportAllData(includeLogs: boolean): Promise<ExportBundle>
     channels,
     templates,
     apiKeys,
-    settings,
+    settings: safeSettings,
   };
 
   if (includeLogs) {
@@ -122,13 +133,15 @@ export async function importAllData(
     await prisma.channelGroup.deleteMany({});
     await prisma.folder.deleteMany({});
     await prisma.user.deleteMany({});
-    await prisma.setting.deleteMany({});
+    // 清空设置，但保留实例本地安全材料：主密钥若被删，重启后 bootstrap 会重新生成新密钥，
+    // 导致所有受限密钥密文永久不可解、会话全失效（导出里本就不含这些键，删了也无从恢复）。
+    await prisma.setting.deleteMany({ where: { key: { notIn: PROTECTED_SETTING_KEYS } } });
   }
 
-  // 1) Settings
+  // 1) Settings（即便旧版导出文件里混入了安全材料键，也跳过，绝不覆盖本实例的根密钥/恢复码）
   await upsertRows(
     "settings",
-    rows(bundle, "settings"),
+    rows(bundle, "settings").filter((r) => !PROTECTED_SETTING_KEYS.includes(String(r.key))),
     "key",
     (r) =>
       prisma.setting

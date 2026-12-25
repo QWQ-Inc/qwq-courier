@@ -6,10 +6,11 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # 必填：从宿主环境变量或同目录 .env 文件读取，未设置则 `docker compose up` 直接失败。
-      # 生成：node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-      # 然后 export AUTH_SECRET=... 或写进 .env（AUTH_SECRET=...）。切勿在此处写死明文密钥。
-      AUTH_SECRET: "${AUTH_SECRET:?必须设置一个随机的 AUTH_SECRET，见上方注释}"
+      # 选填：不设时首次启动会自动生成一枚强密钥并持久化到 /data 数据卷，重启保持不变（零配置）。
+      # 若要在多实例间共享、或便于迁移，可自行设置（设了就优先用它）：
+      #   生成 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"，
+      #   然后 export AUTH_SECRET=... 或写进同目录 .env。切勿在此处写死明文密钥。
+      AUTH_SECRET: "${AUTH_SECRET:-}"
       # 默认 SQLite 存持久卷；要用 Postgres 就改成连接串（并把 schema.prisma 的 provider 改 postgresql）
       DATABASE_URL: "file:/data/qwq.db"
       # 你的公开访问地址（SSO 回调靠它拼接）

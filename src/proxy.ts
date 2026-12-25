@@ -6,6 +6,7 @@ import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 const PUBLIC_PREFIXES = [
   "/login",
   "/setup",
+  "/recover",
   "/link-sso",
   "/connect",
   "/.well-known",
@@ -18,7 +19,9 @@ const PUBLIC_PREFIXES = [
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  if (PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/") || pathname.startsWith(p))) {
+  // 仅精确匹配或真实子路径（p + "/"）视为公开；不要用无边界的 startsWith(p)，
+  // 否则 /setupX、/connect-stats 这类路径会被误判为公开而免登录暴露。
+  if (PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
     return NextResponse.next();
   }
 

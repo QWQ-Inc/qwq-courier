@@ -4,7 +4,16 @@ import { resolveAuthSecret } from "./secret";
 // 登录会话：签名后的 JWT，存在 httpOnly Cookie 里
 export const SESSION_COOKIE = "qwq_session";
 
-const secret = new TextEncoder().encode(resolveAuthSecret());
+// 首次设置成功后，恢复码经由这个短期 httpOnly cookie 传给 /setup/recovery 页展示一次
+export const SETUP_RECOVERY_COOKIE = "qwq_setup_recovery";
+
+// 惰性求值：启动期自举（instrumentation register）会把生效密钥写进 process.env.AUTH_SECRET，
+// 首次实际用到（必在请求期、晚于 register）时才解析并缓存，避免模块加载时序问题。
+let _secret: Uint8Array | null = null;
+function secret(): Uint8Array {
+  if (!_secret) _secret = new TextEncoder().encode(resolveAuthSecret());
+  return _secret;
+}
 
 export type SessionPayload = {
   uid: string;
@@ -17,14 +26,14 @@ export async function createSessionToken(payload: SessionPayload): Promise<strin
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(secret);
+    .sign(secret());
 }
 
 export async function verifySessionToken(
   token: string,
 ): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, secret());
     return {
       uid: String(payload.uid),
       role: String(payload.role),
@@ -51,14 +60,14 @@ export async function createSsoPendingToken(p: SsoPending): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("15m")
-    .sign(secret);
+    .sign(secret());
 }
 
 export async function verifySsoPendingToken(
   token: string,
 ): Promise<SsoPending | null> {
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, secret());
     if (!payload.sub) return null;
     return {
       sub: String(payload.sub),

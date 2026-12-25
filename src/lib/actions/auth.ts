@@ -8,7 +8,8 @@ import { hashPassword, verifyPassword } from "@/lib/hash";
 import { setSession, clearSession } from "@/lib/auth";
 import { getLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
-import { verifySsoPendingToken, SSO_PENDING_COOKIE } from "@/lib/session";
+import { verifySsoPendingToken, SSO_PENDING_COOKIE, SETUP_RECOVERY_COOKIE } from "@/lib/session";
+import { verifySetupCode, finalizeSetup, redeemRecoveryCode } from "@/lib/setup-state";
 
 export type ActionState = { error?: string } | undefined;
 
@@ -20,7 +21,7 @@ function safeNext(raw: string): string {
   return next;
 }
 
-/** 首次安装：创建拥有者账号 */
+/** 首次安装：验安装码 → 创建拥有者账号 → 生成恢复码并转到展示页 */
 export async function createOwnerAction(
   _prev: ActionState,
   formData: FormData,
@@ -29,6 +30,10 @@ export async function createOwnerAction(
 
   const count = await prisma.user.count();
   if (count > 0) redirect("/login");
+
+  // 先验安装码：只有能看到服务器启动日志的部署者才知道，挡住陌生人抢先建管理员
+  const setupCode = String(formData.get("setupCode") ?? "");
+  if (!(await verifySetupCode(setupCode))) return { error: t.errSetupCode };
 
   const schema = z.object({
     email: z.string().email(t.errEmail),
@@ -51,6 +56,47 @@ export async function createOwnerAction(
       passwordHash: hashPassword(password),
       role: "OWNER",
     },
+  });
+  const recoveryCodes = await finalizeSetup(user.id);
+  await setSession({ uid: user.id, role: user.role, name: user.displayName ?? user.username });
+
+  // 把恢复码放进短期 httpOnly cookie，转到专门的展示页（绕开 /setup 自身的守卫重定向）
+  const store = await cookies();
+  store.set(SETUP_RECOVERY_COOKIE, JSON.stringify(recoveryCodes), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 600,
+  });
+  redirect("/setup/recovery");
+}
+
+/** 看完恢复码点「进入后台」：清掉展示用 cookie 并进首页 */
+export async function dismissRecoveryAction() {
+  const store = await cookies();
+  store.set(SETUP_RECOVERY_COOKIE, "", { path: "/", maxAge: 0 });
+  redirect("/");
+}
+
+/** 用恢复码找回：校验账号+恢复码 → 重置密码并登录 */
+export async function recoverWithCodeAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const t = getDictionary(await getLocale()).auth;
+
+  const account = String(formData.get("account") ?? "").trim();
+  const code = String(formData.get("code") ?? "");
+  const password = String(formData.get("password") ?? "");
+  if (!account || !code || password.length < 6) return { error: t.errRecover };
+
+  const res = await redeemRecoveryCode(account, code);
+  if (!res) return { error: t.errRecover };
+
+  const user = await prisma.user.update({
+    where: { id: res.userId },
+    data: { passwordHash: hashPassword(password), status: "ACTIVE" },
   });
   await setSession({ uid: user.id, role: user.role, name: user.displayName ?? user.username });
   redirect("/");

@@ -1,8 +1,33 @@
 // Next.js 启动钩子：服务实例初始化时运行一次，先于处理任何请求。
-// 用它做 AUTH_SECRET 强度的启动期 fail-fast：生产环境密钥缺失/过弱则拒绝启动。
+// 1) 自举 AUTH_SECRET：env 优先，否则从库读取/自动生成并持久化（零配置部署）。
+// 2) 若系统还没有任何用户（首次部署），确保有一枚「安装码」并打印到启动日志，
+//    用于首次设置页验明部署者身份、防止陌生人抢先创建管理员。
 export async function register() {
-  // 只在 Node 运行时校验（Edge 运行时无需、也拿不到同一套 env 语义）
+  // 只在 Node 运行时执行（Edge 运行时拿不到数据库适配器）
   if (process.env.NEXT_RUNTIME === "edge") return;
-  const { assertStrongAuthSecret } = await import("@/lib/secret");
-  assertStrongAuthSecret();
+
+  const { bootstrapAuthSecret } = await import("@/lib/secret");
+  await bootstrapAuthSecret();
+
+  try {
+    const { ensureSetupCode } = await import("@/lib/setup-state");
+    const code = await ensureSetupCode();
+    if (code) {
+      console.warn(
+        "\n========================================================================\n" +
+          "[QWQCourier] 首次设置 / FIRST-RUN SETUP\n" +
+          "  系统还没有管理员。请打开网站的「首次设置」页面，输入下面这枚安装码\n" +
+          "  来创建管理员账号（防止陌生人抢先注册）。\n" +
+          "  Open the site's setup page and enter this SETUP CODE to create the admin.\n\n" +
+          "      安装码 / SETUP CODE:  " +
+          code +
+          "\n\n" +
+          "  创建管理员后此码立即失效；重启本服务可再次看到它。\n" +
+          "========================================================================\n",
+      );
+    }
+  } catch (e) {
+    // 安装码只是首次设置的便利/防抢注措施，失败不应拖垮启动
+    console.warn("[QWQCourier] 安装码初始化跳过：", (e as Error).message);
+  }
 }
