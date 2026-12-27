@@ -1,0 +1,60 @@
+###############################################################################
+# QWQCourier 媒体栈 TURN/STUN — coturn ≥4.18/4.19（设计 §③）
+# 验证状态：coturn 当前版 man page 已查证；真机 Allocate/中继回归属部署期（设计 §⑪-6/7）。
+###############################################################################
+# ---------- 监听 / 中继 / 公网地址 ----------
+listening-ip=0.0.0.0
+relay-ip=${RELAY_IP}
+external-ip=${PUBLIC_IP}            # hostNetwork 直接公网 IP；云上 1:1 NAT 写 PUBLIC/PRIVATE
+
+# ---------- 端口 ----------
+listening-port=${TURN_PORT}
+tls-listening-port=${TURN_TLS_PORT}
+min-port=${TURN_MIN_PORT}           # 与 Asterisk RTP 段按同一并发目标取值
+max-port=${TURN_MAX_PORT}
+
+# ---------- TLS（5349 / turns:）----------
+cert=/etc/coturn/certs/tls.crt
+pkey=/etc/coturn/certs/tls.key
+no-tlsv1
+no-tlsv1_1
+cipher-list="DEFAULT"
+
+# ---------- 鉴权：TURN REST 时限凭证（与 QWQCourier issueRealtimeGrant 同 secret）----------
+use-auth-secret                     # 隐式启用 lt-cred-mech；一次只用这一种机制，别再配静态 user=
+static-auth-secret=${TURN_SECRET}
+realm=${TURN_REALM}
+stale-nonce=600
+
+# ---------- SSRF / 内网探测防护（依赖 coturn ≥4.13）----------
+no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255   # 含云元数据 169.254.169.254
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+# 若 Asterisk 只有私网 IP 且必须经 coturn 中继给它：精确放行它一个地址（allow 优先 deny）
+#allowed-peer-ip=ASTERISK_MEDIA_IP
+# ⚠️ 绝不开 allow-loopback-peers（环回默认已拒）
+
+# ---------- 配额 / 限速（抗 DoS）----------
+user-quota=6
+total-quota=600
+max-bps=250000                      # 单位 bytes/s（复核 nit）；0=不限
+no-tcp-relay
+
+# ---------- 反放大 / 反扫描 ----------
+no-rfc5780
+no-stun-backward-compatibility
+response-origin-only-with-rfc5780
+fingerprint
+
+# ---------- 管理 CLI（彻底关最稳）----------
+no-cli
+
+# ---------- 进程 ----------
+proc-user=turnserver
+proc-group=turnserver
+syslog

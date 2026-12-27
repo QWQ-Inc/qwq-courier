@@ -82,11 +82,43 @@ export type FaxInboundEvent =
       media?: { bytes: Uint8Array; contentType?: string; filename?: string };
     };
 
+// ---------- 语音（B 期） ----------
+// 真正的 RTP/SRTP 永不经过本应用；驱动只做控制面：验签入站事件、签发客户端临时凭证、经 ARI 发起出站。
+
+export type VoiceDirection = "OUTBOUND" | "INBOUND";
+export type VoiceCallStatus = "RINGING" | "ANSWERED" | "ENDED" | "FAILED" | "NO_ANSWER" | "BUSY";
+
+/** 入站（服务商/媒体服务器回调）归一化事件：来电 或 状态回填。 */
+export type VoiceInboundEvent =
+  | { type: "incoming"; providerCallId: string; from?: string; to?: string }
+  | {
+      type: "status";
+      providerCallId: string;
+      status: VoiceCallStatus;
+      from?: string;
+      to?: string;
+      durationSec?: number;
+      recordingRef?: string;
+      error?: string;
+    };
+
+export type VoiceOriginateInput = { to: string; from?: string; userExtension: string };
+export type VoiceOriginateResult = { ok: boolean; providerCallId?: string; error?: string; info?: string };
+
+/** 下发给浏览器/移动端软电话的短时效凭证。B1 只含 iceServers（TURN 可用）；sip 字段 B2 再补。 */
+export type RealtimeGrant = {
+  sip?: { wssUrl: string; uri: string; authUser: string; password: string; realm?: string };
+  iceServers: { urls: string | string[]; username?: string; credential?: string }[];
+  identity: { extension: string; displayName?: string };
+  expiresAt: number; // epoch 秒
+};
+export type RealtimeGrantContext = { userId: string; displayName?: string };
+
 /**
  * 统一驱动契约。能力相关方法全部可选：驱动只实现自己 capabilities 里声明的那几个。
  * - send：文本/通知类出站（短信/邮件/Webhook/IM），签名与现有 runSender 完全一致，便于零改动桥接。
  * - sendFax / verifyFaxWebhook / parseFaxInbound / fetchFaxMedia：传真收发。
- * 语音相关方法（issueRealtimeGrant 等）留到 B 期再加。
+ * - verifyVoiceWebhook / parseVoiceInbound / issueRealtimeGrant / originateCall：语音控制面。
  */
 export interface CommDriver {
   readonly id: string; // = Channel.provider，稳定 key，向后兼容现有取值
@@ -105,6 +137,17 @@ export interface CommDriver {
   parseFaxInbound?(config: ChannelConfig, req: Request, rawBody: string): Promise<FaxInboundEvent | null>;
   /** 拉取入站/出站媒体（服务商媒体 URL 常会过期，需及时落盘）。 */
   fetchFaxMedia?(config: ChannelConfig, ref: string): Promise<Uint8Array | null>;
+
+  /** 语音入站 webhook 验签（rawBody 为原始请求体字符串）。默认拒绝未实现者。 */
+  verifyVoiceWebhook?(config: ChannelConfig, req: Request, rawBody: string): Promise<boolean>;
+  /** 解析语音入站 webhook 为归一化事件。 */
+  parseVoiceInbound?(config: ChannelConfig, req: Request, rawBody: string): Promise<VoiceInboundEvent | null>;
+  /** 为登录用户签发软电话短时效凭证（WebRTC/TURN）。 */
+  issueRealtimeGrant?(config: ChannelConfig, ctx: RealtimeGrantContext): Promise<RealtimeGrant>;
+  /** 经媒体服务器（ARI）发起出站通话。 */
+  originateCall?(config: ChannelConfig, input: VoiceOriginateInput): Promise<VoiceOriginateResult>;
+  /** 拉取通话录音媒体。 */
+  fetchVoiceMedia?(config: ChannelConfig, ref: string): Promise<Uint8Array | null>;
 }
 
 export function hasCapability(driver: CommDriver, cap: Capability): boolean {

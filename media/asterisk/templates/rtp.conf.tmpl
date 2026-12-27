@@ -1,0 +1,12 @@
+; rtp.conf —— RTP 端口段 + ICE（设计 §2.3）。
+; 验证状态：Asterisk 22 当前稳定版已查证；端口段按并发目标取值（与 coturn relay 段同一目标）。
+[general]
+rtpstart=${RTP_START}
+rtpend=${RTP_END}
+; icesupport=true 默认即开，勿关
+; --- Asterisk 以公网候选出现（首选，免 TURN；复核 F5）---
+; 媒体节点若为「内网 IP → 公网出口 IP」的一对一 NAT，取消注释并按实际填：
+; [ice_host_candidates]
+; ${PRIVATE_IP} => ${PUBLIC_IP}
+; ⚠️ 用了 ice_host_candidates 就不要再配 stunaddr/turnaddr（二选一，别叠加）。
+; 仅当 Asterisk 自己也在 NAT 后、无公网路径时才配（且用独立第二台 coturn 的静态长期凭证，见设计 §①§2.3）。

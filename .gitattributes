@@ -1,0 +1,5 @@
+# 容器内执行/解析的文件必须保持 LF（Windows 上 autocrlf 会转 CRLF，破坏 shebang 与 Asterisk/coturn 配置解析）。
+*.sh text eol=lf
+*.tmpl text eol=lf
+media/**/docker-entrypoint.sh text eol=lf
+Dockerfile text eol=lf

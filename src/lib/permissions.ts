@@ -1,6 +1,6 @@
 // IAM 权限（纯函数，服务端/客户端通用）
 
-export const IAM_FEATURES = ["channels", "templates", "fax", "test", "apiKeys", "logs"] as const;
+export const IAM_FEATURES = ["channels", "templates", "fax", "voice", "test", "apiKeys", "logs"] as const;
 export type IamFeature = (typeof IAM_FEATURES)[number];
 
 export type Permissions = { features: string[]; methods: string[] };

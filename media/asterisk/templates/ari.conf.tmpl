@@ -1,0 +1,9 @@
+; ari.conf —— ARI 用户（设计 §2.4）。口令从 QWQCourier 渠道配置（enc:v1: 解密）注入为 ARI_PASSWORD。
+[general]
+enabled=yes
+pretty=yes
+
+[${ARI_USERNAME}]
+type=user
+read_only=no
+password=${ARI_PASSWORD}         ; ★ 绝非 demo 的 asterisk/asterisk；仅内网 8088 可达

@@ -89,6 +89,7 @@ model Channel {
 
   callLogs   CallLog[]
   faxJobs    FaxJob[]
+  voiceCalls VoiceCall[]
 }
 
 /// 模板：按编号识别并分发
@@ -177,6 +178,37 @@ model FaxJob {
   requestIp     String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([direction, status])
+}
+
+/// 通话记录（CDR）：录音存 COMM_MEDIA_DIR，DB 只存指针与状态。镜像 FaxJob 风格。
+model VoiceCall {
+  id             String    @id @default(cuid())
+  direction      String // OUTBOUND | INBOUND
+  status         String // RINGING | ANSWERED | ENDED | FAILED | NO_ANSWER | BUSY
+  channelId      String?
+  channel        Channel?  @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  groupCode      String?
+  provider       String? // PHOTON_VOICE
+  fromNumber     String?
+  toNumber       String?
+  userExtension  String?
+  userId         String? // 冗余无外键，与 FaxJob.apiKeyId 同风格
+  providerCallId String? // Asterisk channel id / linkedid / 服务商通话ID
+  bridgeId       String?
+  durationSec    Int?
+  recordingPath  String? // 相对 COMM_MEDIA_DIR 的文件名
+  recordingType  String?
+  error          String?
+  apiKeyId       String?
+  requestIp      String?
+  startedAt      DateTime?
+  answeredAt     DateTime?
+  endedAt        DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([createdAt])
   @@index([direction, status])

@@ -1,0 +1,44 @@
+{
+  "_note": "StackEnigma 一键模板【脚手架】。重要：StackEnigma 无公网 UDP、无 hostNetwork（见 docs/voice-media-design.md §⑥/§⑦），故本模板只能承载 Asterisk 的 TCP/HTTP 面（WSS/ARI/SIP-TLS）与部署变量脚手架；RTP/STUN/TURN 的 UDP 媒体面必须用 deploy/media/docker-compose.yml 的外部 VM 方案。发布本模板是写账号操作，须由账号属主在 StackEnigma 控制台逐步确认（validate→createMyTemplate/from-compose→updateMyTemplate 精修 secret/generate→submit→listed）。本文件为 content 草案，字段映射见设计 §⑦。",
+  "name": "QWQCourier 语音媒体（Asterisk）",
+  "desc": "QWQCourier 通讯中心的语音加装件：Asterisk 媒体服务器（WebRTC↔Photon SIP 中继）。注意 UDP 媒体面需外部 VM。",
+  "category": "通讯",
+  "icon": "phone",
+  "tags": ["voice", "sip", "asterisk", "webrtc", "qwqcourier"],
+  "source": "https://github.com/uesrbai/qwq-courier",
+  "website": "https://github.com/uesrbai/qwq-courier",
+  "apps": [
+    {
+      "name": "asterisk",
+      "main": true,
+      "image": "ghcr.io/qwqcourier/media-asterisk:22",
+      "port": 8089,
+      "args": null,
+      "envKeys": [
+        "PUBLIC_IP", "MEDIA_DOMAIN", "WEBRTC_WSS_PORT", "ARI_HTTP_PORT", "SIP_TLS_PORT",
+        "RTP_START", "RTP_END", "PHOTON_SIP_HOST", "PHOTON_SIP_PORT", "PHOTON_SIP_USERNAME",
+        "PHOTON_SIP_PASSWORD", "PHOTON_SRC_IP", "PHOTON_DID", "PHOTON_AUTH_ALGORITHMS",
+        "ARI_USERNAME", "ARI_PASSWORD", "TLS_METHOD"
+      ],
+      "volumes": [
+        { "name": "asterisk-lib", "mountPath": "/var/lib/asterisk" },
+        { "name": "asterisk-spool", "mountPath": "/var/spool/asterisk" }
+      ]
+    }
+  ],
+  "databases": [],
+  "variables": [
+    { "key": "PUBLIC_IP", "label": "公网 IP", "description": "媒体节点对外公网 IP", "required": true, "default": "" },
+    { "key": "MEDIA_DOMAIN", "label": "媒体域名", "description": "WSS/SIP-TLS 证书域名", "required": true, "default": "" },
+    { "key": "PHOTON_SIP_HOST", "label": "Photon SIP Host", "description": "Photon 中继 host", "required": true, "default": "" },
+    { "key": "PHOTON_SIP_USERNAME", "label": "Photon 用户名(projectId)", "description": "SIP digest 用户名", "required": true, "default": "" },
+    { "key": "PHOTON_SIP_PASSWORD", "label": "Photon 口令(projectSecret)", "description": "SIP digest 口令（明文）", "secret": true, "required": true, "default": "" },
+    { "key": "PHOTON_SRC_IP", "label": "Photon 源 IP/CIDR", "description": "入站 identify match（必问 Photon）", "required": true, "default": "" },
+    { "key": "PHOTON_DID", "label": "Photon DID", "description": "入站 DID / 默认主叫", "required": true, "default": "" },
+    { "key": "ARI_PASSWORD", "label": "ARI 口令", "description": "媒体服务器 ARI 口令（仅内网）", "secret": true, "generate": true, "required": true, "default": "" },
+    { "key": "PHOTON_AUTH_ALGORITHMS", "label": "摘要算法允许集", "description": "SHA-256,MD5（顺序非偏好）", "required": false, "default": "SHA-256,MD5" },
+    { "key": "ARI_USERNAME", "label": "ARI 用户名", "description": "", "required": false, "default": "qwqcourier" },
+    { "key": "TLS_METHOD", "label": "TLS 版本", "description": "", "required": false, "default": "tlsv1_2" }
+  ],
+  "readme": "# QWQCourier 语音媒体（Asterisk）\n\n⚠️ **这是脚手架模板，不是完整一键语音方案。** StackEnigma 平台无法暴露公网 UDP、也没有 host 网络原语，而 WebRTC 语音需要大段公网 UDP（RTP）和 coturn（STUN/TURN）。因此：\n\n- 本模板只部署 Asterisk 的 **TCP/HTTP 面**（WSS 8089 / ARI 8088 / SIP-TLS 5061）与变量脚手架；\n- **RTP/TURN 的 UDP 媒体面必须用外部 VM**：见仓库 `deploy/media/docker-compose.yml`。\n\n推荐做法：整套语音媒体栈（Asterisk + coturn）直接用外部 VM 的 compose 部署；本模板仅在你确有理由把 Asterisk 的控制面放到 StackEnigma 时才用。\n\n部署后，在 QWQCourier 后台「渠道配置」建 VOICE 分组与 Photon 语音渠道，把 ARI 内网地址、TURN 密钥、Photon DID 等填进去。完整说明见仓库 `docs/voice-media-design.md` 与 `deploy/media/README.md`。"
+}

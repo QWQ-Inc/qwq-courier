@@ -4,9 +4,11 @@ import type { Capability, CommDriver } from "./types";
 import { legacyDrivers } from "./drivers/legacy";
 import { mockFaxDriver } from "./drivers/mock-fax";
 import { telnyxFaxDriver } from "./drivers/telnyx-fax";
+import { photonVoiceDriver } from "./drivers/photon-voice";
 
 // 显式注册表：第三方贡献新 adapter 只需在此追加一行（见 docs/comms-hub-design.md §2.5）。
-export const DRIVERS: CommDriver[] = [...legacyDrivers, mockFaxDriver, telnyxFaxDriver];
+// 注：语音/传真驱动不进 SENDERS → legacy.ts 不会重复包装；byId 以 id 去重，无碰撞。
+export const DRIVERS: CommDriver[] = [...legacyDrivers, mockFaxDriver, telnyxFaxDriver, photonVoiceDriver];
 
 const byId = new Map<string, CommDriver>(DRIVERS.map((d) => [d.id, d]));
 

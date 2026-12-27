@@ -1,0 +1,73 @@
+; pjsip.conf —— 浏览器 WebRTC 腿 + Photon SIP trunk 腿（设计 §2.2）。
+; 验证状态：Asterisk 22 当前稳定版官方文档逐条查证；真机联调（DTLS/ICE/digest 实选）属 B2。
+; 需模块：res_crypto、res_http_websocket、res_pjsip_transport_websocket、codec_opus（autoload 即可）。
+
+;===== transport：到浏览器（wss）=====
+[transport-wss]
+type=transport
+protocol=wss
+bind=0.0.0.0
+
+;===== transport：到 Photon（tls 5061）=====
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:${SIP_TLS_PORT}
+cert_file=/etc/asterisk/keys/fullchain.pem
+priv_key_file=/etc/asterisk/keys/privkey.pem
+ca_list_file=/etc/asterisk/keys/ca-bundle.crt
+verify_server=yes                 ; ★ 复核 F3：res_pjsip 默认 no！不显式开 = 不校验 Photon 证书 = 可被 MITM
+method=${TLS_METHOD}              ; 按 Photon 支持取 tlsv1_2/tlsv1_3（需部署时核实）
+external_media_address=${PUBLIC_IP}
+external_signaling_address=${PUBLIC_IP}
+
+;===== 浏览器 WebRTC endpoint 模板 =====
+; webrtc=yes 展开：use_avpf=yes, media_encryption=dtls, dtls_verify=fingerprint,
+;                  dtls_setup=actpass, ice_support=yes, media_use_received_transport=yes, rtcp_mux=yes
+[webrtc-tpl](!)
+type=endpoint
+transport=transport-wss          ; 必须显式绑 wss（否则选错 transport，ASTERISK-24602）
+webrtc=yes
+dtls_auto_generate_cert=yes      ; DTLS-SRTP 媒体证书（与 http.conf 的 WSS TLS 证书是两张，别混）
+context=from-webrtc
+disallow=all
+allow=opus,ulaw
+direct_media=no                  ; WebRTC 必须：Asterisk 锚定媒体路径（DTLS/ICE/转码/CDR）
+
+;===== Photon trunk =====
+[photon-trunk]
+type=aor
+contact=sip:${PHOTON_SIP_HOST}:${PHOTON_SIP_PORT}\;transport=tls   ; Photon 非 registrar → 静态 contact
+qualify_frequency=60
+
+[photon-auth]
+type=auth
+auth_type=digest
+username=${PHOTON_SIP_USERNAME}  ; = QWQCourier 侧 projectId
+password=${PHOTON_SIP_PASSWORD}  ; 必须明文：SHA-256 响应要现算
+supported_algorithms_uac=${PHOTON_AUTH_ALGORITHMS}   ; ★ 复核 F7：这是「允许集」，顺序≠偏好；实际用哪种由 Photon(UAS) 定（无法强制 SHA-256）
+
+[photon-identify]
+type=identify
+endpoint=photon-trunk
+match=${PHOTON_SRC_IP}           ; ★ 入站按 Photon 源 IP/CIDR 认（设计 §⑩-1 必问 Photon）
+
+[photon-trunk]
+type=endpoint
+context=from-photon              ; 入站落「锁死」上下文，防盗打
+transports=transport-tls
+aors=photon-trunk
+outbound_auth=photon-auth
+from_user=${PHOTON_DID}
+from_domain=${OUR_SIP_DOMAIN}
+disallow=all
+allow=ulaw,alaw                  ; trunk 腿 G.711；Opus↔G.711 转码在 B2BUA
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+; media_encryption=sdes          ; 仅当核实 Photon 支持 SRTP 才开（设计 §⑩-5）；否则 trunk 腿 RTP 明文（§⑪-11 合规风险）
+
+; ===== 浏览器坐席（每用户动态端点）=====
+; B1 不做动态 SIP 端点；B2 用 PJSIP Realtime(sorcery→独立 Postgres/ODBC) 写 ps_endpoints/ps_auths/ps_aors，
+; 控制面 issueRealtimeGrant 写行即动态增删用户。见 sorcery.conf / extconfig.conf（B2 启用）与设计 §2.2/§⑧。

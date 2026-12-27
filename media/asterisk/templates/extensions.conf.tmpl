@@ -1,0 +1,13 @@
+; extensions.conf —— dialplan 仅做极薄引流：进 Stasis(qwqcourier) 并锁死上下文（设计 §2.4）。
+; 业务编排全在 QWQCourier 的 Node 控制面（经 ARI）。两个上下文都不含能直拨 PSTN/本地分机的 pattern，防 toll-fraud。
+; 验证状态：Asterisk 22 已查证；ARI originate/桥接/事件回填 CDR 的真机验证属 B2。
+
+[from-photon]
+exten => _[+0-9].,1,NoOp(IN DID=${EXTEN} CLID=${CALLERID(num)})
+ same => n,Stasis(qwqcourier,inbound,${EXTEN},${CALLERID(num)})
+ same => n,Hangup()
+
+[from-webrtc]
+exten => _X.,1,NoOp(OUT agent=${CHANNEL(endpoint)} -> ${EXTEN})
+ same => n,Stasis(qwqcourier,outbound,${EXTEN})
+ same => n,Hangup()

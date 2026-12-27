@@ -21,6 +21,7 @@ export const METHODS = {
   TELEGRAM: "Telegram",
   PHOTON: "Photon",
   FAX: "传真",
+  VOICE: "电话",
 } as const;
 export type MethodKey = keyof typeof METHODS;
 export const METHOD_KEYS = Object.keys(METHODS) as MethodKey[];
@@ -47,6 +48,7 @@ export const PROVIDERS: Record<MethodKey, { key: string; label: Bi }[]> = {
     { key: "MOCK_FAX", label: { zh: "模拟传真（测试）", en: "Mock Fax (test)" } },
     { key: "TELNYX_FAX", label: { zh: "Telnyx 传真", en: "Telnyx Fax" } },
   ],
+  VOICE: [{ key: "PHOTON_VOICE", label: { zh: "Photon 语音（SIP 中继 + 自建媒体）", en: "Photon Voice (SIP trunk + self-hosted media)" } }],
 };
 
 export function providersOfMethod(method: MethodKey) {
@@ -208,6 +210,31 @@ export const PROVIDER_FIELDS: Record<string, FieldDef[]> = {
     { key: "apiKey", label: { zh: "API Key", en: "API Key" }, type: "password", required: true },
     { key: "connectionId", label: { zh: "Connection ID（Fax App）", en: "Connection ID (Fax App)" }, required: true },
     { key: "from", label: { zh: "发送号码 From", en: "From number" }, placeholder: "+1XXXXXXXXXX", required: true },
+  ],
+  // 语音：字段与 photonVoiceDriver.credentialSpec 对应（机密位由 driver.credentialSpec 的 secret 决定，见 secretKeysOf）
+  PHOTON_VOICE: [
+    {
+      key: "mediaBaseUrl",
+      label: { zh: "媒体服务器 ARI 基础地址（内网）", en: "Media server ARI base URL (internal)" },
+      placeholder: "http://asterisk:8088",
+      required: true,
+      help: { zh: "内网 ARI 地址，绝不要填公网 :8089（那是浏览器 WSS）", en: "Internal ARI URL — never the public :8089 (browser WSS)" },
+    },
+    { key: "ariUser", label: { zh: "ARI 用户名", en: "ARI user" }, required: true },
+    { key: "ariPassword", label: { zh: "ARI 口令", en: "ARI password" }, type: "password", required: true },
+    { key: "stasisApp", label: { zh: "Stasis 应用名", en: "Stasis app" }, placeholder: "qwqcourier" },
+    { key: "sipWssUrl", label: { zh: "浏览器 SIP-over-WSS 地址（B2）", en: "Browser SIP-over-WSS URL (B2)" }, placeholder: "wss://media.example.com:8089/ws" },
+    { key: "sipRealm", label: { zh: "SIP realm/域", en: "SIP realm" }, placeholder: "media.example.com" },
+    { key: "trunkName", label: { zh: "指向 Photon 的 PJSIP trunk 名", en: "PJSIP trunk toward Photon" }, placeholder: "photon-trunk" },
+    { key: "photonDid", label: { zh: "Photon 中继 DID（入站路由/默认主叫）", en: "Photon trunk DID" }, placeholder: "+1XXXXXXXXXX", required: true },
+    {
+      key: "turnUrls",
+      label: { zh: "TURN/STUN 地址（逗号分隔）", en: "TURN/STUN URLs (comma-separated)" },
+      placeholder: "turn:media.example.com:3478,turns:media.example.com:5349,stun:media.example.com:3478",
+    },
+    { key: "turnSecret", label: { zh: "TURN 共享密钥（= coturn static-auth-secret）", en: "TURN shared secret" }, type: "password" },
+    { key: "webhookSecret", label: { zh: "入站验签密钥", en: "Inbound signing secret" }, type: "password" },
+    { key: "recordCalls", label: { zh: "录音（true/false）", en: "Record calls (true/false)" }, placeholder: "false" },
   ],
 };
 

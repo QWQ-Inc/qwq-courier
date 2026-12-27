@@ -1,0 +1,78 @@
+name: qwqcourier-media
+# QWQCourier 语音媒体栈（Asterisk + coturn + Asterisk 专用 Postgres）。详见 docs/voice-media-design.md §④。
+#
+# ⚠️ 媒体面必须 host 网络（大段 UDP + relay 地址=宿主公网 IP）。StackEnigma 等 k8s 平台无公网 UDP/无 hostNetwork，
+#    因此本栈跑在【集群外 VM / 专用媒体节点】，不要原样喂 from-compose（UDP/host 会被静默丢弃，生成「起得来但不通」的模板）。
+# 镜像先 build：docker compose build（或推到 GHCR 后把 image 换成带 @sha256 的 digest）。
+services:
+  asterisk:
+    build: ../../media/asterisk
+    image: ghcr.io/qwqcourier/media-asterisk:22   # 建议推 GHCR 后锁 @sha256 digest
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN]                           # 可选（QoS/iptables）；非必须可删
+    environment:
+      TZ: ${TZ:-UTC}
+      PUBLIC_IP: ${PUBLIC_IP:?required}
+      PRIVATE_IP: ${PRIVATE_IP:-}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?required}
+      WEBRTC_WSS_PORT: ${WEBRTC_WSS_PORT:-8089}
+      ARI_HTTP_PORT: ${ARI_HTTP_PORT:-8088}         # 仅内网
+      SIP_TLS_PORT: ${SIP_TLS_PORT:-5061}
+      RTP_START: ${RTP_START:-20000}
+      RTP_END: ${RTP_END:-20400}
+      PHOTON_SIP_HOST: ${PHOTON_SIP_HOST:?required}
+      PHOTON_SIP_PORT: ${PHOTON_SIP_PORT:-5061}
+      PHOTON_SIP_USERNAME: ${PHOTON_SIP_USERNAME:?required}   # = projectId
+      PHOTON_SIP_PASSWORD: ${PHOTON_SIP_PASSWORD:?required}   # 密钥（明文，SHA-256 现算）
+      PHOTON_SRC_IP: ${PHOTON_SRC_IP:?required}               # identify match（必问 Photon）
+      PHOTON_DID: ${PHOTON_DID:?required}
+      PHOTON_AUTH_ALGORITHMS: ${PHOTON_AUTH_ALGORITHMS:-SHA-256,MD5}
+      ARI_USERNAME: ${ARI_USERNAME:-qwqcourier}
+      ARI_PASSWORD: ${ARI_PASSWORD:?required}                 # 密钥·不可空
+      TLS_METHOD: ${TLS_METHOD:-tlsv1_2}
+    volumes:
+      - asterisk-lib:/var/lib/asterisk
+      - asterisk-spool:/var/spool/asterisk
+      - asterisk-logs:/var/log/asterisk
+      - ${TLS_CERT_DIR:-./certs}:/etc/asterisk/keys:ro        # fullchain.pem + privkey.pem（见 §⑤ P4）
+    depends_on: [coturn]
+
+  coturn:
+    build: ../../media/coturn
+    image: ghcr.io/qwqcourier/media-coturn:4.19
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: ${TZ:-UTC}
+      PUBLIC_IP: ${PUBLIC_IP:?required}
+      RELAY_IP: ${RELAY_IP:-${PUBLIC_IP}}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?required}
+      TURN_REALM: ${TURN_REALM:-${MEDIA_DOMAIN}}
+      TURN_SECRET: ${TURN_SECRET:?required}                   # 密钥·与 QWQCourier 渠道配置里的 turnSecret 同值
+      TURN_PORT: ${TURN_PORT:-3478}
+      TURN_TLS_PORT: ${TURN_TLS_PORT:-5349}
+      TURN_MIN_PORT: ${TURN_MIN_PORT:-49160}
+      TURN_MAX_PORT: ${TURN_MAX_PORT:-49560}
+    volumes:
+      - ${TLS_CERT_DIR:-./certs}:/etc/coturn/certs:ro
+      - coturn-data:/var/lib/coturn
+
+  # Asterisk 专用 Postgres（PJSIP realtime 的 ps_* 表）——仅 B2 动态 SIP 端点用；与 QWQCourier 的 SQLite 主库解耦。
+  # B1 不需要它；B2 启用 realtime 时取消注释，并在 Asterisk 侧配 sorcery/extconfig/res_odbc。
+  # realtime-db:
+  #   image: postgres:16
+  #   restart: unless-stopped
+  #   environment:
+  #     POSTGRES_DB: asterisk
+  #     POSTGRES_USER: asterisk
+  #     POSTGRES_PASSWORD: ${PG_REALTIME_PASSWORD:?required}
+  #   volumes:
+  #     - realtime-db-data:/var/lib/postgresql/data
+
+volumes:
+  asterisk-lib: {}
+  asterisk-spool: {}
+  asterisk-logs: {}
+  coturn-data: {}
+  # realtime-db-data: {}
