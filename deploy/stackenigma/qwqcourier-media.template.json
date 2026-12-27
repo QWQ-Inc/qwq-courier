@@ -5,8 +5,8 @@
   "category": "通讯",
   "icon": "phone",
   "tags": ["voice", "sip", "asterisk", "coturn", "webrtc", "fax", "qwqcourier"],
-  "source": "https://github.com/uesrbai/qwq-courier",
-  "website": "https://github.com/uesrbai/qwq-courier",
+  "source": "https://github.com/QWQ-Inc/qwq-courier",
+  "website": "https://github.com/QWQ-Inc/qwq-courier",
   "_deployMode": "host-network",
   "_hostNetworkPortsDeclare": {
     "_note": "主机网络模式须在各服务的「网络」页声明以下端口段（端口号原样映射到宿主公网 IP）。internal 项绝不声明。",
