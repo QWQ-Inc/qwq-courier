@@ -38,6 +38,17 @@ denied-peer-ip=192.168.0.0-192.168.255.255
 # 若 Asterisk 只有私网 IP 且必须经 coturn 中继给它：精确放行它一个地址（allow 优先 deny）
 #allowed-peer-ip=ASTERISK_MEDIA_IP
 # ⚠️ 绝不开 allow-loopback-peers（环回默认已拒）
+#
+# ★★ 主机网络专属 SSRF 面（super-enigma PR #1560，设计 §⑫.5(3)）：主机网络下 coturn 与 k8s 同机，
+#    上面的 denied-peer-ip 只封 RFC1918，**没封宿主自身公网 IP**；该公网 IP 上还开着 6443(k8s API)/22/
+#    51820(WireGuard)/30000-32767(NodePort)。持 TURN REST 凭证者可 Allocate 后把 UDP 中继指向
+#    <宿主公网IP>:6443 等当跳板打进集群控制面（no-tcp-relay 只挡 TCP 中继、不挡 UDP）。
+#    单台共享同一公网 IP 时，Asterisk 的 RTP 也落在该 IP，纯 IP 级 ACL 无法区分 RTP 与管理端口。必须二选一（或并用）：
+#      (a) 宿主端口级 egress 防火墙：放行 host→公网IP:20000-20400/udp(RTP)，DROP host→公网IP:{22,6443,51820,30000-32767} 与 127.0.0.0/8；
+#      (b) 平台给 Asterisk 独立媒体地址 → 本文件改 allowed-peer-ip=<该地址> 白名单（deny-by-default，最干净）。
+#    并追加一条封宿主自身公网 IP（部署时把 <SE_HOST_PUBLIC_IPV4> 换成实际值；/32）：
+#allowed-peer-ip=<ASTERISK_MEDIA_IP>
+#denied-peer-ip=<SE_HOST_PUBLIC_IPV4>-<SE_HOST_PUBLIC_IPV4>
 
 # ---------- 配额 / 限速（抗 DoS）----------
 user-quota=6

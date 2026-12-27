@@ -313,7 +313,9 @@ IPv6 若启用须同封 `::1`、`::ffff:0:0/96`、`fc00::/7`、`fe80::/10`、`64
 
 ## ④ docker-compose.yml（完整 · 自托管裸机/VM，host 网络）
 
-> **复核 P3/P2 采纳**：StackEnigma **无公网 UDP、无 hostNetwork** 原语（§⑦ 证据），故媒体栈（Asterisk RTP + coturn 的 UDP）**必须跑在集群外 VM / 专用媒体节点**，本 compose 即该形态。把它喂给 `from-compose` 会**静默丢弃** `network_mode/cap_add/UDP 段` → 生成一个「容器起得来但媒体不通」的模板，**不要那样做**。
+> **复核 P3/P2 采纳**：StackEnigma 当时**无公网 UDP、无 hostNetwork** 原语（§⑦ 证据），故媒体栈（Asterisk RTP + coturn 的 UDP）**必须跑在集群外 VM / 专用媒体节点**，本 compose 即该形态。把它喂给 `from-compose` 会**静默丢弃** `network_mode/cap_add/UDP 段` → 生成一个「容器起得来但媒体不通」的模板，**不要那样做**。
+>
+> ⚠️ **更新（见 §⑫）**：平台 **PR #1560「主机网络」模式**（Labs 内测、未在真实集群跑过）补上了公网 UDP + 端口原样保留。**若工作区有自管、直连公网的专用单机**，媒体栈可改走主机网络直接上平台，不再强制外部 VM——但**此句与「必须外部 VM」都标「待 PR #1560 真机实测确认」**，外部 VM 仍是默认/无自管机时的唯一路径。详见 §⑫。
 
 ```yaml
 name: qwqcourier-media
@@ -447,13 +449,17 @@ volumes:
 | 5432 | TCP | realtime-db | Asterisk 专用 Postgres | 仅内网 |
 | 9641 | TCP（可选） | coturn | Prometheus `/metrics` | 仅集群内网 |
 
-**k8s 结论（复核 P2，已据只读 op 判定）**：StackEnigma `openPort(udp)`「不能映射公网端口」、`createPublicPort` 只给公网 TCP、无 hostNetwork/cap 原语 → **公网 UDP 做不到**。上表所有 UDP 行只能落**集群外 VM / 专用媒体节点 hostNetwork**。
+**k8s 结论（复核 P2，已据只读 op 判定）**：StackEnigma 的 `openPort(udp)`「不能映射公网端口」、`createPublicPort` 只给公网 TCP、无 hostNetwork/cap 原语 → **经网关的公网 UDP 做不到**。上表所有 UDP 行只能落**集群外 VM / 专用媒体节点 hostNetwork**。
+>
+> ⚠️ **更新（见 §⑫）**：以上针对「经平台网关」的端口原语。**PR #1560「主机网络」模式**让服务直连宿主网卡、声明端口原样出现在公网 IP（含 UDP、不经网关、端口号不变），恰好满足 SIP/RTP/TURN。因此上表 UDP 行在**自管直连公网单机 + 主机网络**下可直接落平台——**待 PR #1560 真机实测确认**。§⑫ 给出「网络」页端口声明清单与安全基线。
 
 ---
 
 ## ⑦ StackEnigma 一键模板打包步骤（字段映射 + 写操作名，**执行需用户确认**）
 
-> **诚实前置（复核 P2/P3，已据只读 op 确认，非「待确认」）**：StackEnigma 模板是「单主 HTTP 端口」形态（`apps[].port` 单整数，无 ports 数组/protocol/network_mode/cap），平台无公网 UDP、无 hostNetwork。因此**一键模板最多只能表达 ARI/WSS/SIP-TLS 的 HTTP/TCP 面 + 部署变量**；**RTP/STUN/TURN 的 UDP 媒体面无法由模板承载**，必须用 §④ 的外部 VM compose。故实务上建议：**整套媒体栈走外部 VM；StackEnigma 模板仅作「变量脚手架 / 控制面 TCP 入口」的可选件**，或干脆不走模板。
+> **诚实前置（复核 P2/P3，已据只读 op 确认）**：StackEnigma 模板是「单主 HTTP 端口」形态（`apps[].port` 单整数，无 ports 数组/protocol/network_mode/cap），**经网关**无公网 UDP。因此**一键模板本身最多只能表达 ARI/WSS/SIP-TLS 的 HTTP/TCP 面 + 部署变量**；UDP 端口段不在模板里、而在部署后各服务的「网络」页配置。
+>
+> ⚠️ **更新（见 §⑫）**：**PR #1560「主机网络」模式**让 Asterisk+coturn 直接上平台成为可能——模板负责镜像/变量脚手架，**端口段（含 UDP）部署后到「网络」页声明**。`deploy/stackenigma/qwqcourier-media.template.json` 已按「主机网络专用」改写（PUBLIC_IP 可选、新增 coturn app、SE_HOST_* 文档）。外部 VM（§④）仍是默认/回退路径。整段**待 PR #1560 真机实测确认**。
 
 **模板 content schema（从真实官方模板只读逆出，复核确认准确）**：
 ```jsonc
@@ -767,14 +773,125 @@ Next 16 约定：`route.ts`，动态段 `ctx.params` 为 **Promise**（`const { 
 5. **`webrtc=yes` 是否含 `bundle`**〔需部署时再核实〕：以 `pjsip show endpoint <name>` 看实际生效值为准。
 6. **coturn HMAC 参数顺序**〔需部署时再核实〕：曾有报告与 manpage 描述相反——上线前拿一条 coturn 实际接受的值回归（openssl 一行对拍）。代码方向正确（key=secret,msg=username）。
 7. **TURN 凭证 TTL 与通话中刷新**〔需部署时再核实〕：默认 `VOICE_GRANT_TTL=3600`。**超过 TTL 的长通话在 TURN allocation 刷新时是否掉线、现有 allocation 能否在 credential 过期后续存**——无真机无法断言，须在真 coturn 上实测后再定 TTL（复核 P7）。
-8. **k8s/平台媒体网络**〔已据只读 op 判定〕：StackEnigma **无公网 UDP、无 hostNetwork** → 媒体栈必须外部 VM/专用节点；RTP/relay 段须收窄且与防火墙放行完全一致（复核 P2/P3）。
-9. **升级掐断**：Asterisk 重启断在途通话 → StatefulSet 滚动升级（非 Recreate），升级窗口排期。
+8. **k8s/平台媒体网络**〔已据只读 op 判定；**见 §⑫ 更新**〕：StackEnigma **经网关**无公网 UDP → 外部 VM 路径下媒体栈须外部 VM/专用节点；RTP/relay 段须收窄且与防火墙放行完全一致（复核 P2/P3）。**PR #1560 主机网络**模式下改为在「网络」页声明端口段（含 UDP），但**ARI 公网隔离、coturn SSRF 到宿主、WSS 证书自管**三项变成新的硬约束（见 §⑫.5），且全依赖 PR #1560 真机实测。
+9. **升级掐断**〔**见 §⑫.6 更新**〕：Asterisk 重启断在途通话。外部 VM 路径可 StatefulSet 滚动升级（非 Recreate）排期；**主机网络路径无滚动升级**——单实例、更新先停后启、在「网络」页改端口即自动重部署=断线，只能排话务低谷 + 把 Asterisk/coturn 拆成两个主机网络服务缩小影响面。
 10. **fail2ban 对 PJSIP-over-TLS 可能漏过**〔需部署时再核实〕：上线前 `fail2ban-regex` 对真实 `/var/log/asterisk/security` 实测，`ignoreip` 加 Photon IP + 坐席/控制面 CIDR，否则误封合法流量。
 11. **trunk 腿 RTP 明文**：若 Photon 不支持 SRTP（§⑩-5），网关↔Photon 的 RTP 线路明文——跨境/PII 合规风险，记录在案。
 12. **SHA-256 构建门槛**〔需部署时再核实〕：Asterisk ≥20.12/21.7/22.2 + PJProject ≥2.15.1 + OpenSSL；`pjproject show buildopts` 确认。
 13. **PJSIP realtime 规模**〔需部署时再核实〕：100+ endpoint 启动向 Postgres 洪泛 → 加 `memory_cache`，`contact` 不走 realtime。
 14. **coturn 版本**：必须 ≥4.13（SSRF 硬化依赖），推荐 ≥4.18/4.19 + 锁 `@sha256` digest；4.6 禁用（复核 F2）。
 15. **第三方 Asterisk 镜像**：官方不发 Docker 镜像，社区镜像须锁 tag+digest、建议自建薄镜像推 GHCR，避免上游 tag 漂移。
+
+---
+
+## ⑫ super-enigma 主机网络部署剖面（平级/首选平台路径，**需 PR #1560 上线**）
+
+> **定位（条件化，别读成绝对句）**：本节描述的「主机网络模式」依赖 StackEnigma/super-enigma **PR #1560**（Labs 内测、未在真实集群跑过）。它补上了媒体面原本缺的两点——**公网 UDP** 与 **声明端口原样出现在公网 IP、不经网关、端口号不变**。端口号不被网关重映射对 SIP/RTP/TURN 是硬需求（SDP 内嵌端口，一旦改写音频必断），因此主机网络正是语音媒体面需要的形态。
+> - **默认路径仍是外部 VM**（§④ compose）：无自管直连公网机器时的唯一路径，不删除、不弱化。
+> - **若工作区有一台自管、直连公网、非平台机/非 NAT 机/非集群节点的专用媒体机**，则主机网络模式可作**平级甚至首选的平台路径**，让 Asterisk+coturn 直接上平台，不再强制外部 VM。
+> - 「默认外部 VM」与「可直接上平台」两句都标注**待 PR #1560 真机实测确认**（见 §⑫.10）。上线前必须在真实主机网络部署上验证：声明的 UDP 端口公网可达且端口号不变、单实例「先停后启」的实际重启行为。此项未过，下面一切免谈。
+
+### ⑫.1 服务拆分（天然符合「只能 1 实例」）
+在该自管机上建**两个独立的主机网络服务** + 一个普通服务：
+- **asterisk**（主机网络）：WSS/ARI/SIP-TLS/RTP。
+- **coturn**（主机网络）：STUN/TURN/relay。拆开后「改一个端口段只重启一个服务」，缩小「先停后启」断线影响面。
+- **realtime-db**（普通、非主机网络；仅 B2 的 `ps_*` 表用）：走集群内网，不占宿主公网端口，也不进任何「网络」页。
+两个主机网络服务的端口段互不相交（asterisk={8088,8089,5061,20000-20400}、coturn={3478,5349,49160-49560}），满足「同机不同服务端口段不得重叠」。
+
+### ⑫.2 「网络」页端口段声明清单（可直接照填）
+- **asterisk 服务声明**：`8089/tcp`、`5061/tcp`、`20000-20400/udp`。
+- **coturn 服务声明**：`3478/udp`、`3478/tcp`、`5349/udp`、`5349/tcp`、`49160-49560/udp`。
+- **绝不声明**：`8088/tcp`（ARI）、`9641/tcp`（coturn metrics，当前未启用）、`5432/tcp`（专用 Postgres）。
+- 平台示例写的 `5060/udp` 本栈**用不到**（只走 `5061/tcp` SIP-TLS，无明文 5060）——不要照抄进去。
+- coturn 的 TCP 行（`3478/tcp`、`5349/tcp`）**别漏**：`turnserver.conf` 的 `no-tcp-relay` 只禁「对 peer 的 TCP 中继」，不影响 UDP 被封的浏览器经 TCP 连 coturn。
+- 「不撞保留端口 ≠ 不暴露、≠ 平台替你开防火墙」：声明只代表平台不拒，宿主 `0.0.0.0` 监听是否可达全看云安全组/机器防火墙（PR 明示须手工放行），必须 **default-deny** 入站。
+
+### ⑫.3 端口暴露剖面
+见 §⑫.9 端口表。三类定性：**public**（须声明 + 安全组对公网放行）、**firewall-restricted**（须声明，但安全组把入站源限到 Photon 精确 CIDR）、**internal**（绝不声明、绑回环/内网、安全组显式拒公网）。
+
+### ⑫.4 环境变量映射（单一真源落在 entrypoint）
+平台注入的是 `SE_HOST_PUBLIC_IPV4`/`SE_HOST_PUBLIC_IPV6`（= 服务器公网 IP），**不是** `PUBLIC_IP`。两个 entrypoint 都在 `need` 校验里要求 `PUBLIC_IP`，平台路径缺它会直接 `FATAL`。compose 级 `${PUBLIC_IP:-${SE_HOST_PUBLIC_IPV4}}` 不可靠（compose 插值在解析期读 shell/.env，读不到容器运行期注入的 `SE_HOST_*`）。**映射必须落 entrypoint**，置于 `need` 之前：
+```sh
+: "${PUBLIC_IP:=${SE_HOST_PUBLIC_IPV4:-}}"; export PUBLIC_IP
+```
+- `PUBLIC_IP` 喂进 `pjsip.conf` 的 `external_media_address`/`external_signaling_address`、`turnserver.conf` 的 `external-ip`、coturn `RELAY_IP`（默认 = `PUBLIC_IP`）。直连公网网卡时 `RELAY_IP` 默认正确；**仅 1:1 NAT 机**须显式覆盖 `RELAY_IP=<私网 NIC IP>`（`.env.example` 补 `RELAY_IP`）。
+- **`pjsip.conf` 不要盲目补 `local_net`**：现代 Asterisk 22 上「缺 local_net → external 被忽略」（ASTERISK-26879，2017 年 13/14 代回归，早已修）**已不成立**；`[transport-tls]` 只对 Photon（恒公网）说话，`external_*` 全局生效恰好正确。只有 1:1 NAT 机才需 `external_*` + 匹配 `local_net`，且须 `pjsip set logger` 抓 SDP 自证。
+- **IPv6 默认不接入**：`turnserver.conf` 的 `denied-peer-ip` 全是 IPv4 段。若把 `SE_HOST_PUBLIC_IPV6` 接成 `external-ip`/开 v6 中继而未补 v6 deny 段（`::1`、`::ffff:0:0/96`、`fc00::/7`、`fe80::/10`、`64:ff9b::/96`），SSRF 在 v6 侧重新洞开（可打云元数据）。默认只映射 IPv4、`listening-ip` 保持仅 IPv4、勿监听 `::`。
+
+### ⑫.5 安全基线（相对外部 VM 的新增回归与修法）
+**(1) ARI 控制面（最高危）**：主机网络下 `0.0.0.0` 就是宿主公网网卡；`http.conf` 的 `bindaddr=0.0.0.0:8088` 会让 ARI 直接在公网监听。而 Asterisk 只有一个 HTTP server，`/ari`、`/ws`、`/httpstatus` 在 `bindaddr`(明文) 与 `tlsbindaddr`(TLS 8089) **两个监听上都提供**，无路径级 ACL——「只放行 8089、不声明 8088」保护不了 `/ari`（`https://公网:8089/ari` 仍可达，仅剩 `ari.conf` 一个 Basic 口令，拿到即接管 PBX）。**正确修法（三件缺一不可）**：① `http.conf` `bindaddr=${ARI_BIND_ADDR}`（默认 `127.0.0.1`）且 `tlsenable=no`/`tlsbindaddr` 绑回环——Asterisk **不在公网自终结 WSS TLS**；② 新增**同机反代**（`media/edge-proxy/`，nginx）独占公网 8089：只转 `/ws`、显式 `deny /ari` 与 `/httpstatus`、TLS 在反代终结；③ 安全组 + 防火墙 **default-deny**，8088 永不公网。自测 `curl -k https://<公网IP>:8089/ari/asterisk/info` 必须 401/不可达（注意是 8089）。
+**(2) ARI 控制链路（PaaS → 媒体机）**：驱动 `mediaBaseUrl` 占位 `http://asterisk:8088` 假设集群内网 DNS；但媒体机是自管单机、与 PaaS 主应用大概率不同网络，且 ARI 绑回环后更不能直连。可行路径（均**待平台确认**）：(a) 平台给可路由 overlay/私网地址，`mediaBaseUrl` 填私网；(b) **同机极小 sidecar**，ARI 经 `127.0.0.1` 够全量，对 PaaS 只暴露 mTLS 窄「发起呼叫」端点（事件方向已是 §⑧ 出站 webhook）；(c) PaaS↔媒体机 VPN。**绝不让 8088 明文跨公网传 Basic 口令。**
+**(3) coturn SSRF / 横向跳板（新增面）**：主机网络下 coturn 与集群同机，宿主公网 IP 上还开着 6443(k8s API)、22、51820/udp、30000-32767(NodePort)；持 TURN REST 凭证者可 Allocate 后把 UDP 中继指向 `<宿主公网IP>:6443/:NodePort` 当跳板（`no-tcp-relay` 只挡 TCP 中继、不挡 UDP）。`denied-peer-ip` 只封 RFC1918，没封宿主自身公网 IP。**修法**：① 保 `listening-ip` 仅 IPv4、`no-tcp-relay`、收紧配额；② **宿主端口级 egress 防火墙**：放行 `host→公网IP:20000-20400/udp`，DROP `host→公网IP:{22,6443,51820,30000-32767}` 与 `127.0.0.0/8`；③ 若平台能给 Asterisk 独立媒体地址，`turnserver.conf` 用 `allowed-peer-ip=<该地址>` 白名单（allow 优先 deny）——属开放问题。
+**(4) SIP-TLS 5061 入站**：`[photon-identify] match=${PHOTON_SRC_IP}` 只是应用层路由，不是包过滤——res_pjsip 仍会接受任意源 TLS 并解析 SIP。真正的网络层控制是**云安全组把 5061/tcp 入站限到 Photon 精确源 CIDR**（`.env` 的 `203.0.113.0/24` 是占位且偏宽，须向 Photon 核实真实 /32 级，§⑩-1）。
+**(5) WSS 证书自管**：主机网络不经平台 L7 网关，故 §⑤ P4 的**链路①不成立**，只能走**链路②**。证书装在 (1) 的同机反代（`tlsMode=provided` 或自跑 ACME 公信 CA），不要让 Asterisk 在公网 8089 自终结 TLS。`MEDIA_DOMAIN` 的 A/AAAA 直指 `SE_HOST_PUBLIC_IPV4`。
+**(6) 命名空间**：开启主机网络会放宽**整个项目命名空间**的安全级别。把 Asterisk+coturn(+反代/sidecar) 放进**专用、空的命名空间/项目**，绝不与主应用共命名空间，爆炸半径自然收敛。
+
+### ⑫.6 升级语义（作废 §⑪-9 的滚动升级假设）
+主机网络服务**只能 1 实例、更新先停后启、禁自动伸缩/空闲休眠**。改端口/改配置/重部署都是硬重启、在途通话全断；在「网络」页改端口段会触发**自动重新部署 = 断线**。缓解：升级排话务低谷；asterisk 与 coturn 拆两个服务缩小单次影响面。
+
+### ⑫.7 保留段核对（务必保持）
+平台保留 `22`、`6443`、`51820/udp`、`30000-32767`。本栈所有声明端口均不落保留段。coturn relay 段已从出厂默认 `49152-65535`（含 51820/udp）收窄到 **`49160-49560`**，**不含 51820、不入 30000-32767**。「中继段与 51820 重叠会被拒」是**平台配置期把声明段比对保留集**的校验，不是 coturn 行为。**务必保持 49160-49560 与 20000-20400 原值，勿回退 coturn 默认全段**；日后扩并发时 relay 段只能在 `52000-65535` 内上调以避开 51820，且「网络」页声明段须与 `turnserver.conf`/`rtp.conf` 渲染出的 min/max **完全一致**。
+
+### ⑫.8 与外部 VM 路径的关系
+| 维度 | 外部 VM（§④，默认/回退） | 主机网络（本节，需 PR #1560） |
+|---|---|---|
+| 适用 | 任何场景；无自管机时唯一路径 | 仅工作区自管、直连公网、非平台/NAT/集群节点的单机 |
+| 公网 UDP / 端口保留 | host 网络 VM 天然具备 | 由 PR #1560 提供（待实测） |
+| WSS TLS | 链路①或② | 仅链路②（同机反代自管证书） |
+| ARI 隔离 | NetworkPolicy/反代 | ARI 绑回环 + 同机反代 + 安全组 default-deny（net-new 反代） |
+| 升级 | 可滚动 | 单实例先停后启、断线 |
+| 冗余 | 可多节点 | 单机、无平台级冗余 |
+两条路径**并存**：模板/文档同时保留，主机网络列为平级/首选平台路径并标「需 PR #1560 上线」。
+
+### ⑫.9 端口表（主机网络）
+| 端口 | 协议 | 暴露 | 说明 |
+|---|---|---|---|
+| 8089 | tcp | public（声明） | 浏览器 WSS 信令。TLS 由同机反代独占、只转 `/ws`、deny `/ari`；Asterisk 不在公网自终结 TLS |
+| 8088 | tcp | **internal（绝不声明）** | ARI + 事件 WS。主机网络下 `0.0.0.0`=公网网卡，须 `bindaddr=${ARI_BIND_ADDR}`(默认127.0.0.1)；安全组 default-deny；自测 `curl https://公网:8089/ari` 必须不可达 |
+| 5061 | tcp | firewall-restricted（声明+限 Photon 源） | 到/从 Photon trunk 的 SIP-TLS。安全组把入站源限到 Photon 精确 CIDR（占位 203.0.113.0/24 偏宽）；identify match 须与放行源一致 |
+| 20000-20400 | udp | public（声明） | Asterisk RTP 媒体。≈401 口、N≈100 时近零余量（每通≈4 口），扩容留 1.5-2x；声明段须与 rtp.conf 渲染值完全一致 |
+| 3478 | udp+tcp | public（声明） | coturn STUN/TURN（含 TCP：UDP 被封的浏览器靠它；no-tcp-relay 不影响） |
+| 5349 | udp+tcp | public（声明） | coturn TURN/DTLS over TLS（turns:） |
+| 49160-49560 | udp | public（声明） | coturn TURN relay 段。已避开 51820 与 30000-32767，勿回退默认；声明段须与渲染 min/max 完全一致 |
+| 5432 | tcp | **internal（绝不声明）** | Asterisk 专用 Postgres（ps_* realtime，仅 B2）。走普通集群服务，不进主机网络 |
+| 9641 | tcp | internal（绝不声明） | coturn Prometheus metrics。当前未启用；若开仅绑内网 |
+| 5060 | udp | **不使用** | 平台示例端口，本栈用不到（只走 5061/tcp）——不要照抄进网络页 |
+
+### ⑫.10 待平台团队确认的开放问题（与 Photon 问题清单分开）
+1. PR #1560 是否已在真实集群验证「声明的 UDP 端口原样出现在公网 IP、不经网关、端口号不变」？（SIP/RTP/TURN 硬需求；上线前须真机验证公网 UDP 可达且端口号不变）
+2. 主机网络服务除公网 IP 外，是否还有可被普通集群服务（QWQCourier PaaS pod）路由到的集群内网/overlay 地址？是否提供对应的私网 IP 环境变量（如 `SE_HOST_PRIVATE_IPV4`）供 ARI bind / coturn allowed-peer-ip 用？
+3. PaaS 主应用如何到达媒体机 ARI 发起外呼？（overlay 私网 / 同机 mTLS originate sidecar / VPN 哪条可行；绝不接受 8088 明文跨公网传 Basic 口令）
+4. 开启主机网络放宽的确切能力集（仅 hostNetwork，还是连带 hostPath/privileged）？关闭后是否确实自动恢复？是否波及同命名空间其它工作负载？
+5. 在「网络」页声明端口是否自动开云安全组/机器防火墙？（PR 明示须手工放行）default 入站是否 deny？
+6. 主机网络是否彻底不经平台 L7 网关，因而 WSS 必须同机反代自管证书（provided 或 ACME）？
+7. 单实例「先停后启」的实际重部署语义与断线时长？改端口段是否必然触发自动重新部署？
+8. 普通服务 → 主机网络服务的内网流量是否受命名空间放宽/网络策略影响？（B2 Asterisk 连 realtime-db(5432) + 录音内网拉取）
+9. 能否给 Asterisk 一个独立于宿主管理/集群端口的媒体地址，以便 coturn 用 allowed-peer-ip 做 deny-by-default，而不必靠宿主端口级 egress 防火墙防 SSRF？
+10. 目标机是否确为工作区自管、直连公网、非平台/NAT/集群节点？否则主机网络开不了，须回退外部 VM。
+
+### ⑫.11 残留风险
+1. 全盘依赖 PR #1560 未实测行为（Labs 内测、从未在真实集群跑过）。「UDP 端口原样保留 + 端口号不变」是整套语音媒体面成立的前提，未真机验证前属最大不确定性。
+2. ARI 隔离依赖一个仓库新增的同机反代（`media/edge-proxy/`）。配错或漏部署，则 `/ari` 经公网 8089 裸奔，仅靠一个 Basic 口令 = 可接管 PBX。
+3. coturn SSRF/横向跳板：单台共享同一公网 IP 时，RTP 与宿主 6443/22/51820/NodePort 同在该 IP，IP 级 ACL 无法分开，只能靠宿主端口级 egress 防火墙或平台给独立媒体地址。
+4. PaaS→ARI originate 可达路径未定（待开放问题 2/3）。最坏被迫跨公网明文传 ARI 口令，或外呼不可用。
+5. 单实例无滚动升级：改端口/配置/重部署=硬重启断在途通话。
+6. 媒体面钉死单台自管机，无平台级冗余。
+7. 命名空间放宽对被投毒镜像/容器逃逸的真实爆炸半径未知（待开放问题 4）。
+8. RTP/relay 段容量近零余量（≈401 口、每通≈4 口）。扩容时 relay 段只能在 52000-65535 内上调。
+9. 安全组须手工放行，若非 default-deny，internal 口（8088/9641/5432）可能已暴露。
+10. IPv6 误接入风险：接 v6 external-ip/relay 却未补 v6 deny 段 → SSRF 在 v6 侧重开。默认保持 v4-only。
+11. 5061 入站安全退化为易漏的手动安全组步骤；PHOTON_SRC_IP 占位偏宽，未核实真实 CIDR 前存在盗打/扫描面。
+
+### ⑫.12 上线前必修（must-fix，按严重度）
+1. **基础前提先实测**：PR #1560 真机验证公网 UDP 可达且端口号不变、单实例重启行为。此项未过，下面一切免谈。
+2. **ARI 公网暴露（最高危）**：`http.conf` `bindaddr=${ARI_BIND_ADDR}`(默认回环) + `tlsenable=no`/绑回环；新增 `media/edge-proxy/` 独占公网 8089、只转 `/ws`、deny `/ari`、TLS 反代终结；安全组 default-deny、8088 永不公网；自测 8089/ari 不可达。
+3. **PaaS→ARI originate 路径未定**：确定 overlay 私网 / 同机 mTLS sidecar / VPN 并相应改驱动，否则外呼不可用或口令跨公网明文。
+4. **coturn SSRF 到宿主**：`turnserver.conf` 补 `denied-peer-ip` 覆盖宿主公网 IP（及 6443/22/51820/NodePort），或 `allowed-peer-ip` 白名单 deny-by-default。
+5. **entrypoint 变量映射**：两个 entrypoint 在 `need` 前加 `PUBLIC_IP←SE_HOST_PUBLIC_IPV4`，否则平台路径 FATAL；1:1 NAT 机能覆盖 `RELAY_IP`。
+6. **安全组/防火墙基线**：default-deny；public 段放行、5061 限 Photon 源、8088/9641/5432 拒公网。
+7. **WSS 证书归位反代**；**IPv6 默认不接入**；**升级即断线**作废 §⑪-9 滚动假设；**RTP/relay 段容量**按并发目标留余量；**拓扑/命名空间**确认并专用空命名空间隔离。
+
+> 本节结论经「主机网络审计工作流」（4 路分析 + 对抗复核 + 汇总，6 代理 0 错）产出；复核已改正「ARI 自终结 TLS 即安全」「同机部署主应用经回环够 ARI」「缺 local_net 则 external 被忽略」「RTP 400 口足够」等过度自信/过时结论。所有内容**依赖 PR #1560 真机实测**，落地前须逐项过 §⑫.10 开放问题。
 
 ---
 

@@ -1,0 +1,10 @@
+; udptl.conf —— T.38 传真 UDPTL 端口段（asterisk-fax 驱动用）。
+; 验证状态：Asterisk 22 当前稳定版已查证字段；真正 T.38 收发属 B2（需真机 + res_fax_spandsp）。
+; ⚠️ 需镜像编入 res_fax + res_fax_spandsp（social 社区镜像不一定带，容器内 `module show like fax` 自查）。
+; 端口段避开 RTP(20000-20400)/relay(49160-49560)/保留段(30000-32767,51820)；主机网络下须在「网络」页声明 ${UDPTL_START}-${UDPTL_END}/udp。
+[general]
+udptlstart=${UDPTL_START}
+udptlend=${UDPTL_END}
+udptlfecentries=3
+udptlfecspan=3
+use_even_ports=no

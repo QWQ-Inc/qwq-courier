@@ -67,6 +67,13 @@ rtp_symmetric=yes
 force_rport=yes
 rewrite_contact=yes
 ; media_encryption=sdes          ; 仅当核实 Photon 支持 SRTP 才开（设计 §⑩-5）；否则 trunk 腿 RTP 明文（§⑪-11 合规风险）
+; ----- T.38 传真（asterisk-fax 驱动）：B2 真机联调，需 Photon trunk 支持 T.38（见设计 §⑩，必问 Photon）-----
+t38_udptl=yes                    ; 允许 T.38 传真；UDPTL 端口段见 udptl.conf
+t38_udptl_ec=redundancy          ; 纠错：丢包环境用 redundancy（Photon 若要求 fec 再改）
+t38_udptl_nat=yes                ; 主机网络/NAT 下 UDPTL 也要穿透
+fax_detect=yes                   ; 入站 CNG 探测到传真 → 跳 from-photon 的 fax 分机（路由到 from-photon-fax）
+; 入站传真路由（B2）：专用传真 DID 可直接在 dialplan 把该 DID 指到 [from-photon-fax]；
+; 或靠 fax_detect=yes 在 [from-photon] 加 `exten => fax,1,Goto(from-photon-fax,${EXTEN},1)`。
 
 ; ===== 浏览器坐席（每用户动态端点）=====
 ; B1 不做动态 SIP 端点；B2 用 PJSIP Realtime(sorcery→独立 Postgres/ODBC) 写 ps_endpoints/ps_auths/ps_aors，

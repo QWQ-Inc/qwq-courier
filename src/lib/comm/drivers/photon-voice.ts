@@ -38,7 +38,10 @@ export const photonVoiceDriver: CommDriver = {
       label: { zh: "媒体服务器 ARI 基础地址（内网）", en: "Media server ARI base URL (internal)" },
       required: true,
       placeholder: "http://asterisk:8088",
-      help: { zh: "内网 ARI 地址，绝不要填公网 :8089（那是浏览器 WSS）", en: "Internal ARI URL — never the public :8089 (that is browser WSS)" },
+      help: {
+        zh: "内网 ARI 地址，绝不要填公网 :8089（那是浏览器 WSS）。外部 VM：填媒体节点内网 :8088。主机网络（PR #1560）：ARI 绑回环、PaaS 多半跨网络到不了，需 overlay 私网地址 / 同机 mTLS originate sidecar / VPN（待平台确认，设计 §⑫.5(2)）——勿让 :8088 明文跨公网传口令。",
+        en: "Internal ARI URL — never the public :8089 (browser WSS). External VM: media node internal :8088. Host-network (PR #1560): ARI binds loopback and PaaS likely can't reach it cross-network — needs overlay private IP / same-host mTLS originate sidecar / VPN (platform-pending, design §⑫.5(2)); never send :8088 plaintext creds across the public internet.",
+      },
     },
     { key: "ariUser", label: { zh: "ARI 用户名", en: "ARI user" }, required: true },
     { key: "ariPassword", label: { zh: "ARI 口令", en: "ARI password" }, type: "password", secret: true, required: true },

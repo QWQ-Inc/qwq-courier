@@ -11,3 +11,28 @@ exten => _[+0-9].,1,NoOp(IN DID=${EXTEN} CLID=${CALLERID(num)})
 exten => _X.,1,NoOp(OUT agent=${CHANNEL(endpoint)} -> ${EXTEN})
  same => n,Stasis(qwqcourier,outbound,${EXTEN})
  same => n,Hangup()
+
+; ===== 传真（asterisk-fax 驱动）—— 骨架，真正 T.38 收发属 B2（需 res_fax_spandsp 真机联调）=====
+; 发传真：QWQCourier 驱动经 ARI originate（endpoint=PJSIP/<号>@photon-trunk, context=fax-send, extension=<号>），
+;         被叫接通后落这里。QWQ_FAX_URL/QWQ_FAX_STATIONID 由驱动经 ARI variables 传入。
+; ⚠️ B2：SendFAX 需本地 TIFF。QWQ_FAX_URL 指向 TIFF 时可直接发；PDF 须先转 TIFF（gs/tiffcp，本骨架未内置）。
+;         拉取与转码、以及 fax-notify.sh 的 HMAC 签名回调均属 B2 真机件。
+[fax-send]
+exten => _[+0-9].,1,NoOp(FAX-SEND -> ${EXTEN} url=${QWQ_FAX_URL})
+ same => n,Set(FAXFILE=/var/spool/asterisk/fax/out-${UNIQUEID}.tif)
+ same => n,Set(FAXOPT(headerinfo)=${QWQ_FAX_STATIONID})
+ same => n,System(/etc/asterisk/scripts/fax-fetch.sh "${QWQ_FAX_URL}" "${FAXFILE}")   ; B2：拉取 URL→（必要时转）TIFF
+ same => n,SendFAX(${FAXFILE},d)
+ same => n,NoOp(STATUS=${FAXSTATUS} PAGES=${FAXPAGES} ERR=${FAXERROR})
+ same => n,System(/etc/asterisk/scripts/fax-notify.sh send "${UNIQUEID}" "${FAXSTATUS}" "${FAXPAGES}" "${FAXERROR}")  ; B2：HMAC 签名回调 /api/fax/inbound/<channelId>
+ same => n,Hangup()
+
+; 收传真：Photon 把入站传真 DID 路由到 Asterisk → 本上下文 ReceiveFAX 落 TIFF → 回调 QWQCourier（HMAC 验签）。
+; ⚠️ B2：from-photon 的 DID 路由到此、fax_detect 触发、fax-notify.sh 的签名回调与 TIFF 内网拉取（driver.fetchFaxMedia）均需真机。
+[from-photon-fax]
+exten => _[+0-9].,1,NoOp(FAX-RECV DID=${EXTEN} from=${CALLERID(num)})
+ same => n,Set(FAXFILE=/var/spool/asterisk/fax/in-${UNIQUEID}.tif)
+ same => n,ReceiveFAX(${FAXFILE})
+ same => n,NoOp(STATUS=${FAXSTATUS} PAGES=${FAXPAGES})
+ same => n,System(/etc/asterisk/scripts/fax-notify.sh recv "${UNIQUEID}" "${FAXSTATUS}" "${FAXPAGES}" "${CALLERID(num)}" "${EXTEN}" "${FAXFILE}")
+ same => n,Hangup()

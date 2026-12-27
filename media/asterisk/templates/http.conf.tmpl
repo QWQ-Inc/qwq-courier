@@ -1,11 +1,16 @@
-; http.conf —— WSS 信令 + ARI。⚠️ WSS 与 ARI 必须分端口/分 bind（设计 §2.1 复核 F4/P1）。
-; 验证状态：Asterisk 22 当前稳定版已查证；分端口为对抗复核采纳。
+; http.conf —— WSS 信令 + ARI。⚠️ 单 HTTP server：/ari、/ws、/httpstatus 在明文(bindaddr)与 TLS(tlsbindaddr)
+; 两个监听上**都提供**，无路径级 ACL（复核 F4/P1）。因此「ARI 不公网」不能靠端口，必须靠 bind 地址 + 同机反代。
+; 验证状态：Asterisk 22 当前稳定版已查证；主机网络（PR #1560）下的隔离修法见 docs/voice-media-design.md §⑫.5。
 [general]
 enabled=yes
-bindaddr=0.0.0.0
-bindport=${ARI_HTTP_PORT}          ; ★ 仅内网：承载 ARI(/ari) + 事件 WS(/ari/events)。绝不对公网开放（靠 compose/NetworkPolicy/反代限源）
-; --- WSS（浏览器 SIP-over-WSS 信令，TLS）---
-tlsenable=yes
-tlsbindaddr=0.0.0.0:${WEBRTC_WSS_PORT}
-tlscertfile=/etc/asterisk/keys/fullchain.pem   ; 生产必须浏览器公信 CA（见设计 §⑪ 风险 2）
+; ★ ARI 明文监听：默认绑回环 127.0.0.1（ARI_BIND_ADDR）。主机网络下 0.0.0.0 即宿主公网网卡，绝不可用。
+bindaddr=${ARI_BIND_ADDR}
+bindport=${ARI_HTTP_PORT}          ; ARI(/ari) + 事件 WS(/ari/events)。绝不对公网开放
+; --- WSS（浏览器 SIP-over-WSS 信令）---
+; 默认 WSS_SELF_TLS=no：Asterisk 不自终结 TLS，/ws 作为明文走上面的 bindaddr(回环)；公网 8089 由 media/edge-proxy
+; 终结 TLS、只转 /ws、deny /ari。这是唯一能真正隔离 /ari 的形态（单 HTTP server 无路径级 ACL）。
+; 仅无反代的独立调试可令 WSS_SELF_TLS=yes 让 Asterisk 自终结（则 /ari 会连带暴露在该 TLS 口，勿用于生产）。
+tlsenable=${WSS_SELF_TLS}
+tlsbindaddr=${WSS_TLS_BIND}:${WEBRTC_WSS_PORT}
+tlscertfile=/etc/asterisk/keys/fullchain.pem   ; 仅 WSS_SELF_TLS=yes 时用；生产 TLS 应在 edge-proxy 终结（公信 CA）
 tlsprivatekey=/etc/asterisk/keys/privkey.pem

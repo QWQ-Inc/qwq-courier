@@ -1,44 +1,92 @@
 {
-  "_note": "StackEnigma 一键模板【脚手架】。重要：StackEnigma 无公网 UDP、无 hostNetwork（见 docs/voice-media-design.md §⑥/§⑦），故本模板只能承载 Asterisk 的 TCP/HTTP 面（WSS/ARI/SIP-TLS）与部署变量脚手架；RTP/STUN/TURN 的 UDP 媒体面必须用 deploy/media/docker-compose.yml 的外部 VM 方案。发布本模板是写账号操作，须由账号属主在 StackEnigma 控制台逐步确认（validate→createMyTemplate/from-compose→updateMyTemplate 精修 secret/generate→submit→listed）。本文件为 content 草案，字段映射见设计 §⑦。",
-  "name": "QWQCourier 语音媒体（Asterisk）",
-  "desc": "QWQCourier 通讯中心的语音加装件：Asterisk 媒体服务器（WebRTC↔Photon SIP 中继）。注意 UDP 媒体面需外部 VM。",
+  "_note": "StackEnigma 一键模板【草案·需 PR #1560「主机网络」上线】。更新（见 docs/voice-media-design.md §⑫）：原假设『StackEnigma 无公网 UDP/无 hostNetwork、媒体面只能走外部 VM』已被 PR #1560 主机网络模式改写——主机网络下服务用宿主网卡、声明端口原样出现在公网 IP（端口号不变，SIP/RTP/TURN 必需）。因此本模板目标形态=主机网络整栈（edge-proxy + asterisk + coturn），不再是『只能承载 TCP/HTTP 面』。★但 PR #1560 处于 Labs 内测、未在真实集群验证，本模板所有字段均为草案，上线前必须逐项过 §⑫.10 开放问题并真机验证（UDP 公网可达且端口号不变、单实例先停后启）。发布本模板是写账号操作，须由账号属主在 StackEnigma 控制台逐步确认（validate→createMyTemplate→updateMyTemplate 精修 secret/generate→submit→listed），Claude 不自动发布。字段映射见设计 §⑦/§⑫。",
+  "name": "QWQCourier 语音媒体（Asterisk + coturn）",
+  "desc": "QWQCourier 通讯中心的语音加装件：Asterisk + coturn 媒体服务器（WebRTC↔Photon SIP 中继 / T.38 传真）。需主机网络模式（PR #1560）或外部 VM。",
   "category": "通讯",
   "icon": "phone",
-  "tags": ["voice", "sip", "asterisk", "webrtc", "qwqcourier"],
+  "tags": ["voice", "sip", "asterisk", "coturn", "webrtc", "fax", "qwqcourier"],
   "source": "https://github.com/uesrbai/qwq-courier",
   "website": "https://github.com/uesrbai/qwq-courier",
+  "_deployMode": "host-network",
+  "_hostNetworkPortsDeclare": {
+    "_note": "主机网络模式须在各服务的「网络」页声明以下端口段（端口号原样映射到宿主公网 IP）。internal 项绝不声明。",
+    "edge-proxy": ["8089/tcp"],
+    "asterisk": ["5061/tcp", "20000-20400/udp", "4000-4400/udp"],
+    "coturn": ["3478/udp", "3478/tcp", "5349/udp", "5349/tcp", "49160-49560/udp"],
+    "neverDeclare": ["8088/tcp (ARI·仅回环)", "9641/tcp (coturn metrics)", "5432/tcp (专用PG·B2)", "5060/udp (本栈不用)"]
+  },
   "apps": [
     {
-      "name": "asterisk",
+      "name": "edge-proxy",
       "main": true,
-      "image": "ghcr.io/qwqcourier/media-asterisk:22",
+      "image": "ghcr.io/qwqcourier/media-edge-proxy:1",
       "port": 8089,
       "args": null,
+      "_role": "公网 WSS 入口：终结 TLS、只转 /ws、deny /ari（ARI 隔离落地件，§⑫.5(1)）",
+      "envKeys": ["EDGE_WSS_PORT", "ASTERISK_HTTP", "MEDIA_DOMAIN"],
+      "volumes": [{ "name": "edge-certs", "mountPath": "/etc/edge/certs" }]
+    },
+    {
+      "name": "asterisk",
+      "main": false,
+      "image": "ghcr.io/qwqcourier/media-asterisk:22",
+      "port": null,
+      "args": null,
+      "_role": "信令+媒体+WebRTC+ARI（ARI 绑回环 127.0.0.1，不对外）",
       "envKeys": [
-        "PUBLIC_IP", "MEDIA_DOMAIN", "WEBRTC_WSS_PORT", "ARI_HTTP_PORT", "SIP_TLS_PORT",
-        "RTP_START", "RTP_END", "PHOTON_SIP_HOST", "PHOTON_SIP_PORT", "PHOTON_SIP_USERNAME",
+        "MEDIA_DOMAIN", "WEBRTC_WSS_PORT", "ARI_HTTP_PORT", "ARI_BIND_ADDR", "WSS_SELF_TLS",
+        "SIP_TLS_PORT", "RTP_START", "RTP_END", "UDPTL_START", "UDPTL_END",
+        "PHOTON_SIP_HOST", "PHOTON_SIP_PORT", "PHOTON_SIP_USERNAME",
         "PHOTON_SIP_PASSWORD", "PHOTON_SRC_IP", "PHOTON_DID", "PHOTON_AUTH_ALGORITHMS",
-        "ARI_USERNAME", "ARI_PASSWORD", "TLS_METHOD"
+        "ARI_USERNAME", "ARI_PASSWORD", "TLS_METHOD", "SE_HOST_PUBLIC_IPV4"
       ],
       "volumes": [
         { "name": "asterisk-lib", "mountPath": "/var/lib/asterisk" },
         { "name": "asterisk-spool", "mountPath": "/var/spool/asterisk" }
       ]
+    },
+    {
+      "name": "coturn",
+      "main": false,
+      "image": "ghcr.io/qwqcourier/media-coturn:4.19",
+      "port": null,
+      "args": null,
+      "_role": "STUN/TURN/relay（relay 段 49160-49560 已避开 51820 与 30000-32767）",
+      "envKeys": [
+        "MEDIA_DOMAIN", "RELAY_IP", "TURN_REALM", "TURN_SECRET", "TURN_PORT",
+        "TURN_TLS_PORT", "TURN_MIN_PORT", "TURN_MAX_PORT", "SE_HOST_PUBLIC_IPV4"
+      ],
+      "volumes": [
+        { "name": "coturn-certs", "mountPath": "/etc/coturn/certs" },
+        { "name": "coturn-data", "mountPath": "/var/lib/coturn" }
+      ]
     }
   ],
   "databases": [],
   "variables": [
-    { "key": "PUBLIC_IP", "label": "公网 IP", "description": "媒体节点对外公网 IP", "required": true, "default": "" },
-    { "key": "MEDIA_DOMAIN", "label": "媒体域名", "description": "WSS/SIP-TLS 证书域名", "required": true, "default": "" },
+    { "key": "MEDIA_DOMAIN", "label": "媒体域名", "description": "WSS/SIP-TLS/TURN 证书域名；其 A/AAAA 直指宿主公网 IP", "required": true, "default": "" },
+    { "key": "PUBLIC_IP", "label": "公网 IP（主机网络可留空）", "description": "外部 VM 必填；主机网络留空，由 SE_HOST_PUBLIC_IPV4 经 entrypoint 派生", "required": false, "default": "" },
     { "key": "PHOTON_SIP_HOST", "label": "Photon SIP Host", "description": "Photon 中继 host", "required": true, "default": "" },
     { "key": "PHOTON_SIP_USERNAME", "label": "Photon 用户名(projectId)", "description": "SIP digest 用户名", "required": true, "default": "" },
     { "key": "PHOTON_SIP_PASSWORD", "label": "Photon 口令(projectSecret)", "description": "SIP digest 口令（明文）", "secret": true, "required": true, "default": "" },
-    { "key": "PHOTON_SRC_IP", "label": "Photon 源 IP/CIDR", "description": "入站 identify match（必问 Photon）", "required": true, "default": "" },
+    { "key": "PHOTON_SRC_IP", "label": "Photon 源 IP/CIDR", "description": "入站 identify match（必问 Photon 真实 CIDR；同时须在安全组把 5061/tcp 入站限到此 CIDR）", "required": true, "default": "" },
     { "key": "PHOTON_DID", "label": "Photon DID", "description": "入站 DID / 默认主叫", "required": true, "default": "" },
-    { "key": "ARI_PASSWORD", "label": "ARI 口令", "description": "媒体服务器 ARI 口令（仅内网）", "secret": true, "generate": true, "required": true, "default": "" },
+    { "key": "ARI_PASSWORD", "label": "ARI 口令", "description": "媒体服务器 ARI 口令（仅回环）", "secret": true, "generate": true, "required": true, "default": "" },
+    { "key": "TURN_SECRET", "label": "TURN 密钥", "description": "与 QWQCourier 渠道配置里的 turnSecret 必须同值", "secret": true, "generate": true, "required": true, "default": "" },
+    { "key": "ARI_BIND_ADDR", "label": "ARI 监听地址", "description": "★主机网络必须 127.0.0.1（公网入口由 edge-proxy 独占）", "required": false, "default": "127.0.0.1" },
+    { "key": "WSS_SELF_TLS", "label": "Asterisk 自终结 WSS TLS", "description": "主机网络保持 no（由 edge-proxy 终结）", "required": false, "default": "no" },
+    { "key": "ASTERISK_HTTP", "label": "edge-proxy 后端", "description": "指向 Asterisk HTTP(明文回环)", "required": false, "default": "127.0.0.1:8088" },
+    { "key": "EDGE_WSS_PORT", "label": "公网 WSS 端口", "description": "", "required": false, "default": "8089" },
+    { "key": "RELAY_IP", "label": "coturn relay IP", "description": "留空=公网 IP；仅 1:1 NAT 机填私网 NIC IP", "required": false, "default": "" },
+    { "key": "RTP_START", "label": "RTP 起始端口", "description": "", "required": false, "default": "20000" },
+    { "key": "RTP_END", "label": "RTP 结束端口", "description": "N≈100 时近零余量，扩容需上调并同步声明", "required": false, "default": "20400" },
+    { "key": "UDPTL_START", "label": "T.38 UDPTL 起始", "description": "传真（asterisk-fax）", "required": false, "default": "4000" },
+    { "key": "UDPTL_END", "label": "T.38 UDPTL 结束", "description": "", "required": false, "default": "4400" },
+    { "key": "TURN_MIN_PORT", "label": "TURN relay 起始", "description": "勿回退 coturn 默认全段（含 51820 被拒）", "required": false, "default": "49160" },
+    { "key": "TURN_MAX_PORT", "label": "TURN relay 结束", "description": "", "required": false, "default": "49560" },
     { "key": "PHOTON_AUTH_ALGORITHMS", "label": "摘要算法允许集", "description": "SHA-256,MD5（顺序非偏好）", "required": false, "default": "SHA-256,MD5" },
     { "key": "ARI_USERNAME", "label": "ARI 用户名", "description": "", "required": false, "default": "qwqcourier" },
     { "key": "TLS_METHOD", "label": "TLS 版本", "description": "", "required": false, "default": "tlsv1_2" }
   ],
-  "readme": "# QWQCourier 语音媒体（Asterisk）\n\n⚠️ **这是脚手架模板，不是完整一键语音方案。** StackEnigma 平台无法暴露公网 UDP、也没有 host 网络原语，而 WebRTC 语音需要大段公网 UDP（RTP）和 coturn（STUN/TURN）。因此：\n\n- 本模板只部署 Asterisk 的 **TCP/HTTP 面**（WSS 8089 / ARI 8088 / SIP-TLS 5061）与变量脚手架；\n- **RTP/TURN 的 UDP 媒体面必须用外部 VM**：见仓库 `deploy/media/docker-compose.yml`。\n\n推荐做法：整套语音媒体栈（Asterisk + coturn）直接用外部 VM 的 compose 部署；本模板仅在你确有理由把 Asterisk 的控制面放到 StackEnigma 时才用。\n\n部署后，在 QWQCourier 后台「渠道配置」建 VOICE 分组与 Photon 语音渠道，把 ARI 内网地址、TURN 密钥、Photon DID 等填进去。完整说明见仓库 `docs/voice-media-design.md` 与 `deploy/media/README.md`。"
+  "readme": "# QWQCourier 语音媒体（Asterisk + coturn）\n\n⚠️ **草案模板，需 StackEnigma『主机网络』模式（PR #1560）上线后方可用。**\n\n## 为什么需要主机网络\nWebRTC 语音/传真需要大段公网 UDP（RTP 20000-20400、TURN relay 49160-49560、T.38 UDPTL 4000-4400、STUN/TURN 3478/5349），且端口号必须原样出现在公网 IP（SIP/RTP/TURN 把端口写进 SDP，一旦被网关改写音频必断）。PR #1560 的主机网络模式正好提供这两点（服务用宿主网卡、声明端口不经网关、端口号不变），使本栈可直接上平台，不再强制外部 VM。\n\n## 部署形态\n三服务同机、各为「主机网络服务」，放进专用空命名空间（开启主机网络会放宽整命名空间安全级别）：\n- **edge-proxy**（公网 8089）：终结 WSS TLS，只转 `/ws`、deny `/ari`。公网唯一入口。\n- **asterisk**：信令/媒体/WebRTC/ARI。ARI 绑回环 127.0.0.1，绝不公网。\n- **coturn**：STUN/TURN/relay。\n\n在各服务「网络」页声明端口段（见模板 `_hostNetworkPortsDeclare`）。`PUBLIC_IP` 留空，entrypoint 自动取平台注入的 `SE_HOST_PUBLIC_IPV4`。\n\n## 上线前必做（见 docs/voice-media-design.md §⑫.10/§⑫.12）\n1. **先在真实集群验证 PR #1560**：声明的 UDP 端口公网可达且端口号不变、单实例先停后启行为。此项未过，勿上生产。\n2. **安全组/防火墙 default-deny**：public 段放行；`5061/tcp` 入站限到 Photon 精确 CIDR；`8088`/`9641`/`5432` 拒公网。\n3. **证书**：主机网络不经平台网关，WSS 证书自管（provided 或自跑 ACME），挂到 edge-proxy 的 `/etc/edge/certs`。\n4. **coturn SSRF 防护**：按 `turnserver.conf` 注释封宿主自身公网 IP 的 6443/22/51820/NodePort，或用 `allowed-peer-ip` 白名单。\n5. **升级即断线**：主机网络单实例、更新先停后启；改端口段会触发自动重部署。\n\n## 回退路径\n无自管直连公网机器时，整栈用外部 VM 的 `deploy/media/docker-compose.yml` 部署（同一套镜像与变量）。\n\n部署后在 QWQCourier 后台「渠道配置」建 VOICE 分组与 Photon 语音渠道，填 ARI 地址、TURN 密钥、Photon DID 等。完整说明见仓库 `docs/voice-media-design.md` 与 `deploy/media/README.md`。"
 }

@@ -1,9 +1,11 @@
 name: qwqcourier-media
-# QWQCourier 语音媒体栈（Asterisk + coturn + Asterisk 专用 Postgres）。详见 docs/voice-media-design.md §④。
+# QWQCourier 语音媒体栈（edge-proxy + Asterisk + coturn + 可选 Asterisk 专用 Postgres）。详见 docs/voice-media-design.md §④/§⑫。
 #
-# ⚠️ 媒体面必须 host 网络（大段 UDP + relay 地址=宿主公网 IP）。StackEnigma 等 k8s 平台无公网 UDP/无 hostNetwork，
-#    因此本栈跑在【集群外 VM / 专用媒体节点】，不要原样喂 from-compose（UDP/host 会被静默丢弃，生成「起得来但不通」的模板）。
-# 镜像先 build：docker compose build（或推到 GHCR 后把 image 换成带 @sha256 的 digest）。
+# ⚠️ 媒体面必须 host 网络（大段 UDP + relay 地址=宿主公网 IP）。默认形态=【集群外 VM / 专用媒体节点】。
+#    更新（§⑫）：super-enigma PR #1560「主机网络」模式让本栈也能直接上平台——此 compose 即两路共用的编排蓝本，
+#    平台路径下各服务改为「主机网络服务」、端口段在「网络」页声明（PUBLIC_IP 由 SE_HOST_PUBLIC_IPV4 经 entrypoint 派生）。
+#    不要把本 compose 原样喂 from-compose（UDP/host 会被静默丢弃）。镜像先 build：docker compose build。
+# ★ 公网入口是 edge-proxy（8089 TLS，只转 /ws、deny /ari）；Asterisk HTTP 全在回环明文，ARI 绝不公网（§⑫.5）。
 services:
   asterisk:
     build: ../../media/asterisk
@@ -30,13 +32,33 @@ services:
       PHOTON_AUTH_ALGORITHMS: ${PHOTON_AUTH_ALGORITHMS:-SHA-256,MD5}
       ARI_USERNAME: ${ARI_USERNAME:-qwqcourier}
       ARI_PASSWORD: ${ARI_PASSWORD:?required}                 # 密钥·不可空
+      ARI_BIND_ADDR: ${ARI_BIND_ADDR:-127.0.0.1}              # ARI/HTTP 绑回环；公网入口是 edge-proxy
+      WSS_SELF_TLS: ${WSS_SELF_TLS:-no}                       # Asterisk 不自终结 WSS TLS（由 edge-proxy 终结）
+      WSS_TLS_BIND: ${WSS_TLS_BIND:-127.0.0.1}
+      UDPTL_START: ${UDPTL_START:-4000}                       # T.38 传真 UDPTL（asterisk-fax）
+      UDPTL_END: ${UDPTL_END:-4400}
+      SE_HOST_PUBLIC_IPV4: ${SE_HOST_PUBLIC_IPV4:-}           # 主机网络由平台注入；外部 VM 留空、用 PUBLIC_IP
       TLS_METHOD: ${TLS_METHOD:-tlsv1_2}
     volumes:
       - asterisk-lib:/var/lib/asterisk
       - asterisk-spool:/var/spool/asterisk
       - asterisk-logs:/var/log/asterisk
-      - ${TLS_CERT_DIR:-./certs}:/etc/asterisk/keys:ro        # fullchain.pem + privkey.pem（见 §⑤ P4）
+      - ${TLS_CERT_DIR:-./certs}:/etc/asterisk/keys:ro        # 仅 WSS_SELF_TLS=yes 时 Asterisk 自用；生产 TLS 在 edge-proxy
     depends_on: [coturn]
+
+  # 公网 WSS 入口：独占 8089 终结 TLS，只转 /ws、deny /ari（ARI 隔离落地件，见 §⑫.5(1)）。
+  edge-proxy:
+    build: ../../media/edge-proxy
+    image: ghcr.io/qwqcourier/media-edge-proxy:1
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      EDGE_WSS_PORT: ${WEBRTC_WSS_PORT:-8089}
+      ASTERISK_HTTP: ${ARI_BIND_ADDR:-127.0.0.1}:${ARI_HTTP_PORT:-8088}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:?required}
+    volumes:
+      - ${TLS_CERT_DIR:-./certs}:/etc/edge/certs:ro           # 浏览器公信证书 fullchain.pem + privkey.pem
+    depends_on: [asterisk]
 
   coturn:
     build: ../../media/coturn
@@ -54,6 +76,7 @@ services:
       TURN_TLS_PORT: ${TURN_TLS_PORT:-5349}
       TURN_MIN_PORT: ${TURN_MIN_PORT:-49160}
       TURN_MAX_PORT: ${TURN_MAX_PORT:-49560}
+      SE_HOST_PUBLIC_IPV4: ${SE_HOST_PUBLIC_IPV4:-}           # 主机网络由平台注入；外部 VM 留空、用 PUBLIC_IP
     volumes:
       - ${TLS_CERT_DIR:-./certs}:/etc/coturn/certs:ro
       - coturn-data:/var/lib/coturn
