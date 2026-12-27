@@ -47,6 +47,7 @@ export const PROVIDERS: Record<MethodKey, { key: string; label: Bi }[]> = {
   FAX: [
     { key: "MOCK_FAX", label: { zh: "模拟传真（测试）", en: "Mock Fax (test)" } },
     { key: "TELNYX_FAX", label: { zh: "Telnyx 传真", en: "Telnyx Fax" } },
+    { key: "ASTERISK_FAX", label: { zh: "Asterisk 传真（SIP 中继 / T.38）", en: "Asterisk Fax (SIP trunk / T.38)" } },
   ],
   VOICE: [{ key: "PHOTON_VOICE", label: { zh: "Photon 语音（SIP 中继 + 自建媒体）", en: "Photon Voice (SIP trunk + self-hosted media)" } }],
 };
@@ -210,6 +211,24 @@ export const PROVIDER_FIELDS: Record<string, FieldDef[]> = {
     { key: "apiKey", label: { zh: "API Key", en: "API Key" }, type: "password", required: true },
     { key: "connectionId", label: { zh: "Connection ID（Fax App）", en: "Connection ID (Fax App)" }, required: true },
     { key: "from", label: { zh: "发送号码 From", en: "From number" }, placeholder: "+1XXXXXXXXXX", required: true },
+  ],
+  // Asterisk 传真：字段与 asteriskFaxDriver.credentialSpec 对应（机密位由 driver.credentialSpec 的 secret 决定，见 secretKeysOf）
+  ASTERISK_FAX: [
+    {
+      key: "mediaBaseUrl",
+      label: { zh: "媒体服务器 ARI 基础地址（内网）", en: "Media server ARI base URL (internal)" },
+      placeholder: "http://asterisk:8088",
+      required: true,
+      help: { zh: "内网 ARI 地址，绝不要填公网 :8089（那是浏览器 WSS）", en: "Internal ARI URL — never the public :8089 (browser WSS)" },
+    },
+    { key: "ariUser", label: { zh: "ARI 用户名", en: "ARI user" }, required: true },
+    { key: "ariPassword", label: { zh: "ARI 口令", en: "ARI password" }, type: "password", required: true },
+    { key: "trunkName", label: { zh: "指向 Photon 的 PJSIP trunk 名", en: "PJSIP trunk toward Photon" }, placeholder: "photon-trunk" },
+    { key: "faxSendContext", label: { zh: "发传真 dialplan 上下文", en: "Send-fax dialplan context" }, placeholder: "fax-send" },
+    { key: "from", label: { zh: "发送号码 From / 传真 DID", en: "From / fax DID" }, placeholder: "+1XXXXXXXXXX" },
+    { key: "stationId", label: { zh: "本地传真台头 TSI（可选）", en: "Local station id / TSI (optional)" } },
+    { key: "webhookSecret", label: { zh: "入站验签密钥", en: "Inbound signing secret" }, type: "password" },
+    { key: "mediaFetchBase", label: { zh: "入站 TIFF 内网拉取基址（可选）", en: "Internal base URL to fetch inbound TIFF (optional)" }, placeholder: "http://asterisk:8088/qwq-fax" },
   ],
   // 语音：字段与 photonVoiceDriver.credentialSpec 对应（机密位由 driver.credentialSpec 的 secret 决定，见 secretKeysOf）
   PHOTON_VOICE: [
