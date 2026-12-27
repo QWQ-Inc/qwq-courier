@@ -164,6 +164,8 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 | **邮箱** SMTP / Zeabur | 邮箱 | `subject` + `content` | Zeabur Email 支持逗号分隔多个收件人；`content` 可为 HTML。 |
 | **微信公众号** | openid | `templateCode` + `variables` | 模板消息；`templateCode` 缺省用渠道配置的默认模板 ID。 |
 | **飞书 / 钉钉 / 企业微信** | 忽略 | `content` | 群机器人**文本**消息，直接发到群里。 |
+| **Telegram**（官方 Bot 直连） | chat_id | `content` | `to` 传 chat_id（缺省用渠道配置的默认 chat_id）；对方须先和该 bot 私聊过。渠道配 `botToken`（@BotFather 获取）、可选 `parseMode`（Markdown/HTML）。 |
+| **Photon**（多平台） | 收信人 handle | `content` | 一个渠道按配置的 `platform`（imessage/sms/whatsapp/whatsapp_business/telegram/email）发送。配 `spaceId` 则直接投递到该会话（最稳）；否则按 `to`（handle）发起新会话（Photon 侧：共享线仅能在对方先私信后回复，主动发起需专属线/Business 档）。详见 [docs/photon-integration-plan.md](./docs/photon-integration-plan.md)。 |
 
 **Webhook 默认请求体**（未在渠道里配置"请求体模板"时）：
 

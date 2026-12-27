@@ -18,6 +18,8 @@ export const METHODS = {
   FEISHU: "飞书",
   DINGTALK: "钉钉",
   WECOM: "企业微信",
+  TELEGRAM: "Telegram",
+  PHOTON: "Photon",
   FAX: "传真",
 } as const;
 export type MethodKey = keyof typeof METHODS;
@@ -39,6 +41,8 @@ export const PROVIDERS: Record<MethodKey, { key: string; label: Bi }[]> = {
   FEISHU: [{ key: "FEISHU", label: { zh: "飞书自定义机器人", en: "Feishu Custom Bot" } }],
   DINGTALK: [{ key: "DINGTALK", label: { zh: "钉钉自定义机器人", en: "DingTalk Custom Bot" } }],
   WECOM: [{ key: "WECOM", label: { zh: "企业微信群机器人", en: "WeCom Group Bot" } }],
+  TELEGRAM: [{ key: "TELEGRAM", label: { zh: "Telegram Bot（官方直连）", en: "Telegram Bot (official)" } }],
+  PHOTON: [{ key: "PHOTON", label: { zh: "Photon（多平台）", en: "Photon (multi-platform)" } }],
   FAX: [
     { key: "MOCK_FAX", label: { zh: "模拟传真（测试）", en: "Mock Fax (test)" } },
     { key: "TELNYX_FAX", label: { zh: "Telnyx 传真", en: "Telnyx Fax" } },
@@ -148,6 +152,49 @@ export const PROVIDER_FIELDS: Record<string, FieldDef[]> = {
   WECOM: [
     { key: "webhook", label: { zh: "机器人 Webhook 地址", en: "Bot webhook URL" }, required: true },
     { key: "msgtype", label: { zh: "消息类型 (text / markdown)", en: "Message type (text / markdown)" }, placeholder: "text" },
+  ],
+  TELEGRAM: [
+    {
+      key: "botToken",
+      label: { zh: "Bot Token", en: "Bot Token" },
+      type: "password",
+      placeholder: "123456:ABC-DEF…",
+      required: true,
+      help: { zh: "从 Telegram 的 @BotFather 创建机器人后获得", en: "Obtained from @BotFather after creating a bot" },
+    },
+    {
+      key: "chatId",
+      label: { zh: "默认 chat_id（可选）", en: "Default chat_id (optional)" },
+      help: { zh: "留空则发送时用收信人字段；对方须先和该 bot 私聊过", en: "Leave blank to use the recipient field at send time; the user must message the bot first" },
+    },
+    {
+      key: "parseMode",
+      label: { zh: "解析模式（可选）", en: "Parse mode (optional)" },
+      placeholder: "Markdown / MarkdownV2 / HTML",
+    },
+  ],
+  PHOTON: [
+    { key: "projectId", label: { zh: "Project ID", en: "Project ID" }, placeholder: "pho_prj_…", required: true },
+    {
+      key: "apiToken",
+      label: { zh: "API Token（pho_sk_…）", en: "API Token (pho_sk_…)" },
+      type: "password",
+      required: true,
+      help: { zh: "Photon 控制台 → API keys 创建；仅显示一次", en: "Create in Photon dashboard → API keys; shown once" },
+    },
+    {
+      key: "platform",
+      label: { zh: "平台", en: "Platform" },
+      placeholder: "imessage / sms / whatsapp / whatsapp_business / telegram / email",
+      required: true,
+    },
+    { key: "senderId", label: { zh: "发送线路 ID senderId（可选）", en: "Sender line ID (optional)" } },
+    {
+      key: "spaceId",
+      label: { zh: "会话 spaceId（可选）", en: "Conversation spaceId (optional)" },
+      help: { zh: "填了就直接投递到该会话（最稳）；留空则按收信人 handle 发起新会话", en: "If set, delivers into this space (most reliable); otherwise starts a conversation by recipient handle" },
+    },
+    { key: "apiVersion", label: { zh: "API 版本（可选）", en: "API version (optional)" }, placeholder: "2026-07-01" },
   ],
   MOCK_FAX: [
     {

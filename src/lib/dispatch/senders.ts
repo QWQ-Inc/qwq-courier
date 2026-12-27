@@ -14,6 +14,8 @@ import { sendTencentSms } from "./providers/tencent-sms";
 import { sendVolcSms } from "./providers/volc-sms";
 import { sendWechatMp } from "./providers/wechat-mp";
 import { sendWecom } from "./providers/wecom";
+import { sendTelegram } from "./providers/telegram";
+import { sendPhoton } from "./providers/photon";
 import { assertPublicHttpUrl } from "./ssrf";
 
 export type { ChannelConfig, DispatchPayload, SendResult } from "./types";
@@ -144,6 +146,8 @@ export const SENDERS: Record<string, (config: ChannelConfig, payload: DispatchPa
   VOLC: sendVolcSms,
   WECHAT_MP: sendWechatMp,
   WECOM: sendWecom,
+  TELEGRAM: sendTelegram,
+  PHOTON: sendPhoton,
 };
 
 export async function runSender(

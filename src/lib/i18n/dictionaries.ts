@@ -161,6 +161,8 @@ const zh = {
     FEISHU: "飞书",
     DINGTALK: "钉钉",
     WECOM: "企业微信",
+    TELEGRAM: "Telegram",
+    PHOTON: "Photon",
     FAX: "传真",
   },
   strategies: {
@@ -754,6 +756,8 @@ const en: Dictionary = {
     FEISHU: "Feishu",
     DINGTALK: "DingTalk",
     WECOM: "WeCom",
+    TELEGRAM: "Telegram",
+    PHOTON: "Photon",
     FAX: "Fax",
   },
   strategies: {

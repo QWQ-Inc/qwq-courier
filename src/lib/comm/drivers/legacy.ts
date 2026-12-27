@@ -14,6 +14,8 @@ const METHOD_CAP: Record<string, Capability> = {
   FEISHU: "im-notify",
   DINGTALK: "im-notify",
   WECOM: "im-notify",
+  TELEGRAM: "im-notify",
+  PHOTON: "im-notify",
 };
 
 function labelOf(provider: string): Bi {
