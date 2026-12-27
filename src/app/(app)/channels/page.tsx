@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
 import { requireFeature } from "@/lib/auth";
 import { allowedMethods } from "@/lib/permissions";
+import { resolveConfig } from "@/lib/comm/credentials";
 import { PageHeader } from "@/components/page-header";
 import { ChannelsView, type GroupDTO } from "@/components/channels/channels-view";
 import type { FolderDTO } from "@/components/folders/folders-ui";
@@ -40,7 +41,8 @@ export default async function ChannelsPage() {
       id: ch.id,
       provider: ch.provider,
       name: ch.name,
-      config: ch.config,
+      // 解密后回填编辑表单（机密字段在库里是 enc:v1: 密文，不能直接发给前端）
+      config: JSON.stringify(resolveConfig(ch.config)),
       enabled: ch.enabled,
       weight: ch.weight,
       rateLimitPerMin: ch.rateLimitPerMin,

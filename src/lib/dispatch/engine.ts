@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { methodOfProvider } from "@/lib/constants";
+import { resolveConfig } from "@/lib/comm/credentials";
 import { runSender } from "./senders";
 import { renderTemplate, type DispatchPayload, type SendResult } from "./types";
 
@@ -29,12 +30,8 @@ export async function sendViaChannel(
   payload: DispatchPayload,
   ctx: DispatchCtx = {},
 ): Promise<SendResult & { channelId: string }> {
-  let config: Record<string, string> = {};
-  try {
-    config = JSON.parse(channel.config || "{}");
-  } catch {
-    config = {};
-  }
+  // 解密渠道凭证（机密字段以 enc:v1: 存储；历史明文原样返回）
+  const config = resolveConfig(channel.config);
 
   const started = Date.now();
   // 兜底：任何渠道实现里未预料的异常都转成干净的失败结果，绝不让它冒泡成 500

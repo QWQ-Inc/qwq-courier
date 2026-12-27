@@ -95,7 +95,8 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/v1/send` | 发送一条通知 |
+| POST | `/api/v1/send` | 发送一条通知（文本类） |
+| POST | `/api/v1/fax/send` · `/api/fax/inbound/:id` · `GET /api/v1/fax/:id/media` | 传真收发，见 [第 16 节](#16-传真fax收发) |
 | GET  | `/api/v1/templates` | 列出当前密钥可见的所有模板 |
 | GET  | `/api/v1/templates?code=<编号>` | 查询单个模板及其变量骨架 |
 | POST | `/api/compat/*` | 兼容其他推送系统（Server酱/PushPlus/Bark/通用），见 [第 13 节](#13-兼容其他推送系统server酱--pushplus--bark--通用) |
@@ -720,6 +721,65 @@ curl -X POST https://<本实例>/api/v1/connect/token \
 后台「API 管理」能看到这些密钥并标注来源「外部平台连接：<client_name>」，可随时停用。
 
 > 授权与换取接口均有每 IP 限速。以上接口不改变 `/api/v1/send`、`/templates`、`/compat/*`、`/iam` 的行为。
+
+---
+
+## 16. 传真（Fax）收发
+
+传真是**独立于文本通知**的一类能力：发的是文档（PDF/图片），不是 `content` 文本，所以**不走 `/api/v1/send`**，用专门的 `/api/v1/fax/*`。配置方式与其它渠道一致——在后台「渠道配置」里建一个**「传真」方式**的分组，再加传真渠道（服务商）。
+
+> ⚠️ 别和文本通知搞混：`content`/`template` 那套是给短信/邮件/Webhook 的；传真只认**文档** + **接收号码**。
+
+### 16.1 发传真 `POST /api/v1/fax/send`（Bearer 密钥，需 FAX 权限）
+
+两种提交方式任选其一：
+
+**A. JSON** —— 文档用可公开访问的 URL 或 base64：
+
+```bash
+curl -X POST https://<本实例>/api/v1/fax/send \
+  -H "Authorization: Bearer qwq_live_xxx" -H "Content-Type: application/json" \
+  -d '{"group":"<传真分组编号>","to":"+8610XXXXXXXX","documentUrl":"https://example.com/a.pdf"}'
+# 或用 base64：{"group":"...","to":"...","documentBase64":"<base64>","contentType":"application/pdf"}
+```
+
+**B. multipart/form-data** —— 直接上传文件：
+
+```bash
+curl -X POST https://<本实例>/api/v1/fax/send \
+  -H "Authorization: Bearer qwq_live_xxx" \
+  -F group=<传真分组编号> -F to=+8610XXXXXXXX -F file=@/path/to/doc.pdf
+```
+
+| 参数 | 必填 | 说明 |
+|------|------|------|
+| `group` | 二选一 | 传真分组编号；或用 `channel` 指定某个具体渠道 id |
+| `channel` | 二选一 | 指定渠道 id（优先于 `group`） |
+| `to` | 是 | 接收传真号码 |
+| `from` | 否 | 主叫号码（不填用渠道配置里的 From） |
+| `documentUrl` / `documentBase64` / `file` | 是（三选一） | 要发送的文档 |
+
+成功：`{"success":true,"jobId":"...","providerJobId":"...","status":"QUEUED|DELIVERED","detail":"..."}`。
+传真是**异步**的：`status` 初始常是 `QUEUED/SENDING`，最终状态由服务商回调（见下）回填到同一条记录。
+
+### 16.2 接收传真（入站 webhook）`POST /api/fax/inbound/<渠道id>`
+
+在传真服务商后台把入站回调地址填成这个 URL。本平台按**该渠道驱动各自的签名方案验签**（如 HMAC），**验签不过一律拒绝**，不处理未验证的入站。验签通过后：
+- **收到新传真** → 落盘媒体 + 建一条 `INBOUND / RECEIVED` 记录；
+- **状态回调** → 按 `providerJobId` 回填对应出站任务的状态。
+
+### 16.3 下载传真文档 `GET /api/v1/fax/<jobId>/media`
+
+鉴权：后台会话用户（有 FAX 权限）或带 FAX 权限的 Bearer 密钥。返回文档原始字节（`Content-Type` 按存储类型）。媒体文件存在服务器 `COMM_MEDIA_DIR`（部署时应指向持久卷），不入数据库。
+
+### 16.4 内置传真服务商
+
+| provider | 用途 | 收 | 发 | 备注 |
+|----------|------|----|----|------|
+| `MOCK_FAX` | 自测 | ✅ | ✅ | 不连真实服务商，发送即「已送达」；入站用 HMAC-SHA256（`x-mock-signature` 头）验签。先拿它跑通流程 |
+| `TELNYX_FAX` | 参考适配器 | ⚠️ | ✅ | 发送按 Telnyx `/v2/faxes` 编写（需 `media_url` 可公开访问）；入站 Ed25519 验签尚未内置，默认拒绝。**接入前须对官方 API 文档逐条复核** |
+
+> 想接别的传真服务商？实现 `src/lib/comm/types.ts` 的 `CommDriver`（`sendFax`/`verifyFaxWebhook`/`parseFaxInbound`），在 `src/lib/comm/registry.ts` 注册即可。详见 `docs/comms-hub-design.md`。
 
 ---
 

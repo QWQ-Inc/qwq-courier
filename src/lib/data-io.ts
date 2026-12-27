@@ -32,13 +32,14 @@ function reviveDates<T extends Record<string, unknown>>(row: T): T {
 
 /** 导出全站数据。includeLogs=false 时不含调用/操作日志（量大） */
 export async function exportAllData(includeLogs: boolean): Promise<ExportBundle> {
-  const [users, folders, groups, channels, templates, apiKeys, settings] = await Promise.all([
+  const [users, folders, groups, channels, templates, apiKeys, faxJobs, settings] = await Promise.all([
     prisma.user.findMany(),
     prisma.folder.findMany(),
     prisma.channelGroup.findMany(),
     prisma.channel.findMany(),
     prisma.template.findMany(),
     prisma.apiKey.findMany(),
+    prisma.faxJob.findMany(),
     prisma.setting.findMany(),
   ]);
 
@@ -54,6 +55,7 @@ export async function exportAllData(includeLogs: boolean): Promise<ExportBundle>
     channels,
     templates,
     apiKeys,
+    faxJobs,
     settings: safeSettings,
   };
 
@@ -127,6 +129,7 @@ export async function importAllData(
     // 反依赖顺序清空
     await prisma.auditLog.deleteMany({});
     await prisma.callLog.deleteMany({});
+    await prisma.faxJob.deleteMany({});
     await prisma.apiKey.deleteMany({});
     await prisma.template.deleteMany({});
     await prisma.channel.deleteMany({});
@@ -208,6 +211,19 @@ export async function importAllData(
     "id",
     (r) =>
       prisma.channel
+        .upsert({ where: { id: String(r.id) }, create: r as never, update: r as never })
+        .then(() => undefined),
+    imported,
+    skipped,
+  );
+
+  // 5.5) FaxJobs（引用 channelId，须在 Channels 之后）
+  await upsertRows(
+    "faxJobs",
+    rows(bundle, "faxJobs"),
+    "id",
+    (r) =>
+      prisma.faxJob
         .upsert({ where: { id: String(r.id) }, create: r as never, update: r as never })
         .then(() => undefined),
     imported,

@@ -13,6 +13,7 @@ import {
   LogOut,
   Send,
   ScrollText,
+  Printer,
   type LucideIcon,
 } from "lucide-react";
 import { logoutAction } from "@/lib/actions/auth";
@@ -35,6 +36,7 @@ const NAV: {
     items: [
       { href: "/channels", key: "channels", icon: Boxes },
       { href: "/templates", key: "templates", icon: FileText },
+      { href: "/fax", key: "fax", icon: Printer },
     ],
   },
   {

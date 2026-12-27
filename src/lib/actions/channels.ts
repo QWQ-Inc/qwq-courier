@@ -8,6 +8,7 @@ import { canUseMethod, canAccessFeature } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { METHOD_KEYS, PROVIDER_FIELDS, type MethodKey } from "@/lib/constants";
+import { serializeConfig, resolveConfig } from "@/lib/comm/credentials";
 import { listVolcSecondTemplates, type VolcSecondTemplate } from "@/lib/dispatch/providers/volc-sms";
 
 export type FormState = { ok?: boolean; error?: string } | undefined;
@@ -41,7 +42,7 @@ export async function queryVolcTemplatesAction(input: {
     const ch = await prisma.channel.findUnique({ where: { id: input.channelId } });
     if (ch?.provider === "VOLC") {
       try {
-        const saved = JSON.parse(ch.config || "{}") as Record<string, string>;
+        const saved = resolveConfig(ch.config);
         creds = {
           accessKeyId: saved.accessKeyId ?? "",
           secretAccessKey: saved.secretAccessKey ?? "",
@@ -247,7 +248,7 @@ export async function createChannelAction(_prev: FormState, fd: FormData): Promi
   if ("error" in config) return { error: config.error };
 
   await prisma.channel.create({
-    data: { groupId, provider, name, weight, rateLimitPerMin, config: JSON.stringify(config) },
+    data: { groupId, provider, name, weight, rateLimitPerMin, config: serializeConfig(provider, config) },
   });
   await logOperation(user, "channel.create", name);
   revalidatePath("/channels");
@@ -278,7 +279,7 @@ export async function updateChannelAction(_prev: FormState, fd: FormData): Promi
 
   await prisma.channel.update({
     where: { id },
-    data: { name, weight, rateLimitPerMin, config: JSON.stringify(config) },
+    data: { name, weight, rateLimitPerMin, config: serializeConfig(provider, config) },
   });
   await logOperation(user, "channel.update", name);
   revalidatePath("/channels");

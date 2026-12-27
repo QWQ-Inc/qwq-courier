@@ -88,6 +88,7 @@ model Channel {
   updatedAt  DateTime      @updatedAt
 
   callLogs   CallLog[]
+  faxJobs    FaxJob[]
 }
 
 /// 模板：按编号识别并分发
@@ -154,6 +155,31 @@ model CallLog {
 
   @@index([createdAt])
   @@index([method])
+}
+
+/// 传真任务（收/发）：媒体文件存文件系统（COMM_MEDIA_DIR），这里只存指针与状态
+model FaxJob {
+  id            String   @id @default(cuid())
+  direction     String // OUTBOUND | INBOUND
+  status        String // QUEUED | SENDING | DELIVERED | FAILED | RECEIVED
+  channelId     String?
+  channel       Channel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  groupCode     String?
+  provider      String? // 冗余记录服务商，便于审计
+  toNumber      String?
+  fromNumber    String?
+  pages         Int?
+  mediaPath     String? // 相对 COMM_MEDIA_DIR 的文件名
+  mediaType     String? // application/pdf | image/tiff | ...
+  providerJobId String? // 服务商侧任务/消息ID
+  error         String?
+  apiKeyId      String?
+  requestIp     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([direction, status])
 }
 
 /// 操作记录（审计日志）：谁在什么时候做了什么后台操作

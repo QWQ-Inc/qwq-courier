@@ -141,6 +141,7 @@ npx.cmd zeabur@latest template create -f zeabur.yaml
 | `AUTH_SECRET` | **选填**。不设时首次启动会自动生成一枚强密钥并持久化（存库/数据卷，重启不变），零配置即可跑。要在多实例间共享或便于迁移再手动设（随机 64 位十六进制：`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`，设了就优先用它） |
 | `DATABASE_URL` | 默认 `file:/data/qwq.db`（SQLite，需把 `/data` 挂成持久卷）；或填 Postgres 连接串 |
 | `APP_URL` | 你的公开访问地址（SSO 回调靠它拼接） |
+| `COMM_MEDIA_DIR` | **选填**。传真/通话媒体落盘目录，默认 `./data/comm-media`。用了传真功能就应指向**持久卷**（可与数据库同卷），否则重启丢文件 |
 
 **容器要点：** 监听端口 `3000`（尊重 `PORT` 环境变量）；SQLite 数据持久化在卷 `/data`。
 启动时会自动 `prisma db push` 同步表结构（失败也继续启动）。

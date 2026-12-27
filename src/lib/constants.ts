@@ -18,6 +18,7 @@ export const METHODS = {
   FEISHU: "飞书",
   DINGTALK: "钉钉",
   WECOM: "企业微信",
+  FAX: "传真",
 } as const;
 export type MethodKey = keyof typeof METHODS;
 export const METHOD_KEYS = Object.keys(METHODS) as MethodKey[];
@@ -38,6 +39,10 @@ export const PROVIDERS: Record<MethodKey, { key: string; label: Bi }[]> = {
   FEISHU: [{ key: "FEISHU", label: { zh: "飞书自定义机器人", en: "Feishu Custom Bot" } }],
   DINGTALK: [{ key: "DINGTALK", label: { zh: "钉钉自定义机器人", en: "DingTalk Custom Bot" } }],
   WECOM: [{ key: "WECOM", label: { zh: "企业微信群机器人", en: "WeCom Group Bot" } }],
+  FAX: [
+    { key: "MOCK_FAX", label: { zh: "模拟传真（测试）", en: "Mock Fax (test)" } },
+    { key: "TELNYX_FAX", label: { zh: "Telnyx 传真", en: "Telnyx Fax" } },
+  ],
 };
 
 export function providersOfMethod(method: MethodKey) {
@@ -143,6 +148,19 @@ export const PROVIDER_FIELDS: Record<string, FieldDef[]> = {
   WECOM: [
     { key: "webhook", label: { zh: "机器人 Webhook 地址", en: "Bot webhook URL" }, required: true },
     { key: "msgtype", label: { zh: "消息类型 (text / markdown)", en: "Message type (text / markdown)" }, placeholder: "text" },
+  ],
+  MOCK_FAX: [
+    {
+      key: "inboundSecret",
+      label: { zh: "入站验签密钥 (可选)", en: "Inbound signing secret (optional)" },
+      type: "password",
+      help: { zh: "入站 webhook 以 HMAC-SHA256(原始body) 验签，放 x-mock-signature 头", en: "Inbound webhook verified via HMAC-SHA256(raw body) in x-mock-signature header" },
+    },
+  ],
+  TELNYX_FAX: [
+    { key: "apiKey", label: { zh: "API Key", en: "API Key" }, type: "password", required: true },
+    { key: "connectionId", label: { zh: "Connection ID（Fax App）", en: "Connection ID (Fax App)" }, required: true },
+    { key: "from", label: { zh: "发送号码 From", en: "From number" }, placeholder: "+1XXXXXXXXXX", required: true },
   ],
 };
 

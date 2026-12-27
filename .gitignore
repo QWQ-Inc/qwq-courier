@@ -41,6 +41,9 @@ yarn-error.log*
 *.sqlite
 *.sqlite3
 
+# 传真/通话媒体落盘目录（含敏感文档，绝不能提交；生产用 COMM_MEDIA_DIR 指向持久卷）
+/data/
+
 # 本地工具设置
 .claude/
 

@@ -50,6 +50,8 @@ spec:
             # SQLite 存持久卷；要用 Postgres 就把这里改成连接串（并改 schema.prisma 的 provider）
             - name: DATABASE_URL
               value: "file:/data/qwq.db"
+            - name: COMM_MEDIA_DIR
+              value: "/data/comm-media"
             # ← 改成你的公开访问地址（SSO 回调靠它拼接）
             - name: APP_URL
               value: "https://qwq-courier.example.com"

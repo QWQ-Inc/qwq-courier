@@ -13,6 +13,8 @@ services:
       AUTH_SECRET: "${AUTH_SECRET:-}"
       # 默认 SQLite 存持久卷；要用 Postgres 就改成连接串（并把 schema.prisma 的 provider 改 postgresql）
       DATABASE_URL: "file:/data/qwq.db"
+      # 传真/通话媒体落盘到持久卷（否则重启丢文件）
+      COMM_MEDIA_DIR: "/data/comm-media"
       # 你的公开访问地址（SSO 回调靠它拼接）
       APP_URL: "http://localhost:3000"
     volumes:
