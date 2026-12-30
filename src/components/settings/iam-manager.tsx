@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useState } from "react";
 import { Power, Trash2, UserPlus, KeyRound, Pencil } from "lucide-react";
 import { useI18n } from "../i18n-provider";
-import { Modal } from "../ui/modal";
+import { Modal, ModalCancel, ModalFooter } from "../ui/modal";
+import { btnCls } from "../ui/button";
 import { Field, inputCls } from "../ui/field";
 import { useFormValues } from "../ui/use-form-values";
 import { IAM_FEATURES, parsePermissions } from "@/lib/permissions";
@@ -107,7 +108,7 @@ export function IamManager({ accounts }: { accounts: IamDTO[] }) {
         </div>
         <button
           onClick={() => setOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700"
         >
           <UserPlus className="h-4 w-4" />
           {t.addIam}
@@ -258,22 +259,12 @@ function CreateIamDialog({ onClose }: { onClose: () => void }) {
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{state.error}</p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            {t.cancel}
-          </button>
-          <button
-            type="submit"
-            disabled={pending}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
+        <ModalFooter>
+          <ModalCancel>{t.cancel}</ModalCancel>
+          <button type="submit" disabled={pending} className={btnCls("primary")}>
             {pending ? t.saving : t.create}
           </button>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );
@@ -307,22 +298,12 @@ function EditIamDialog({ account, onClose }: { account: IamDTO; onClose: () => v
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{state.error}</p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            {t.cancel}
-          </button>
-          <button
-            type="submit"
-            disabled={pending}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
+        <ModalFooter>
+          <ModalCancel>{t.cancel}</ModalCancel>
+          <button type="submit" disabled={pending} className={btnCls("primary")}>
             {pending ? t.saving : t.save}
           </button>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );

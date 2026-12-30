@@ -35,7 +35,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
           disabled={pending}
           className={`rounded-md px-2 py-1 text-xs font-medium transition ${
             l === locale
-              ? "bg-indigo-600 text-white"
+              ? "bg-indigo-600 text-on-primary"
               : "text-slate-500 hover:text-slate-800"
           }`}
         >

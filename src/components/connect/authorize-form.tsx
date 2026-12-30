@@ -107,7 +107,7 @@ export function AuthorizeForm({
           <button
             type="submit"
             disabled={pending || methods.length === 0}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-on-primary hover:bg-indigo-700 disabled:opacity-50"
           >
             <Check className="h-4 w-4" />
             {pending ? t.approving : t.approve}

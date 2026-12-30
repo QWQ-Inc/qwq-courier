@@ -6,6 +6,7 @@ import { resolveAuthSecret } from "@/lib/secret";
 import { receiptToken } from "@/lib/dispatch/receipts";
 import { quotaSupported } from "@/lib/dispatch/quota";
 import { PageHeader } from "@/components/page-header";
+import { Notice } from "@/components/ui/notice";
 import { ChannelsView, type GroupDTO } from "@/components/channels/channels-view";
 import type { FolderDTO } from "@/components/folders/folders-ui";
 
@@ -80,12 +81,12 @@ export default async function ChannelsPage() {
     <>
       <PageHeader title={p.title} description={p.desc} />
       {quotaAlerts.length > 0 && (
-        <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">
+        <Notice>
           {dict.channels.quotaNotice}{" "}
           {quotaAlerts
             .map((q) => `${nameById.get(q.channelId) ?? q.channelId}（${(dict.channels.quotaStatus as Record<string, string>)[q.status] ?? q.status}${q.remaining !== null ? ` · ${q.remaining}${q.unit ?? ""}` : ""}）`)
             .join("、")}
-        </p>
+        </Notice>
       )}
       <ChannelsView
         groups={groups}

@@ -34,3 +34,25 @@ export function safeParseVars(raw: string): Record<string, string> {
     return {};
   }
 }
+
+export type PreviewSegment = { text: string; kind: "text" | "value" | "missing" };
+
+/**
+ * 预览用：把正文按占位拆成片段，用示例值替换 ${x} / {{x}} / {x}。
+ * 没填示例值的占位原样保留并标为 missing（界面上高亮提示）。纯函数。
+ */
+export function previewSegments(text: string, sample: Record<string, string>): PreviewSegment[] {
+  const out: PreviewSegment[] = [];
+  const re = /\$\{\s*([^}\s]+)\s*\}|\{\{\s*([^}\s]+)\s*\}\}|\{\s*([^}\s]+)\s*\}/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: text.slice(last, at), kind: "text" });
+    const key = m[1] ?? m[2] ?? m[3] ?? "";
+    const v = sample[key];
+    out.push(v ? { text: v, kind: "value" } : { text: m[0], kind: "missing" });
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last), kind: "text" });
+  return out;
+}

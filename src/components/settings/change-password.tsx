@@ -44,7 +44,7 @@ export function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700 disabled:opacity-60"
         >
           <KeyRound className="h-4 w-4" />
           {pending ? t.saving : t.savePassword}

@@ -37,7 +37,7 @@ export function DataIo() {
         </label>
         <a
           href={exportHref}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700"
         >
           <Download className="h-4 w-4" />
           {t.exportBtn}

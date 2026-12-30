@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { FolderPlus, Folder, Pencil, Trash2, Check, X } from "lucide-react";
 import { useI18n } from "../i18n-provider";
+import { btnCls } from "../ui/button";
 import {
   createFolderAction,
   renameFolderAction,
@@ -50,8 +51,8 @@ export function NewFolderButton({
         onClick={() => setOpen(true)}
         className={
           compact
-            ? "inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
-            : "inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            ? btnCls("ghost", "sm")
+            : btnCls("secondary")
         }
       >
         <FolderPlus className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />
@@ -83,7 +84,7 @@ export function NewFolderButton({
       <button
         onClick={submit}
         disabled={pending}
-        className="rounded-lg bg-indigo-600 p-2 text-white hover:bg-indigo-700 disabled:opacity-60"
+        className="rounded-lg bg-indigo-600 p-2 text-on-primary hover:bg-indigo-700 disabled:opacity-60"
       >
         <Check className="h-4 w-4" />
       </button>
@@ -208,7 +209,7 @@ export function MoveToFolderSelect({
           await moveToFolderAction(kind, itemId, v || undefined);
         });
       }}
-      className="max-w-[8rem] truncate rounded-md border border-slate-200 bg-card px-1.5 py-1 text-xs text-slate-500 outline-none hover:border-slate-300"
+      className="h-8 max-w-[8rem] truncate rounded-md border border-slate-200 bg-card px-1.5 text-xs text-slate-500 outline-none hover:border-slate-300"
     >
       <option value="">{t.uncategorized}</option>
       {folders.map((f) => (

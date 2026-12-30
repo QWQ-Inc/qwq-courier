@@ -77,7 +77,7 @@ export function LoginForm({
         <button
           type="submit"
           disabled={pending}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
         >
           <KeyRound className="h-4 w-4" />
           {pending ? t.loggingIn : t.login}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -16,6 +17,8 @@ import {
   Printer,
   Phone,
   Building2,
+  Menu,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { logoutAction } from "@/lib/actions/auth";
@@ -80,18 +83,49 @@ export function Sidebar({
   const pathname = usePathname();
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
+  // 窄屏：侧栏收起成顶部条 + 抽屉
+  const [open, setOpen] = useState(false);
 
   return (
-    <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-card">
+    <>
+    {/* 窄屏顶部条 */}
+    <div className="glass sticky top-0 z-30 flex h-14 flex-none items-center gap-2 px-3 md:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={dict.ui.menu}
+        className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
+      >
+        <Menu className="h-5 w-5" />
+      </button>
+      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-on-primary">
+        <Send className="h-4 w-4" />
+      </div>
+      <div className="text-sm font-bold text-slate-900">{nav.brandTitle}</div>
+    </div>
+    {open && <div className="fixed inset-0 z-40 bg-[var(--overlay)] md:hidden" onClick={() => setOpen(false)} aria-hidden />}
+    <aside
+      className={`${
+        open ? "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw]" : "hidden"
+      } h-dvh shrink-0 flex-col glass md:sticky md:top-0 md:z-10 md:flex md:w-60`}
+    >
       {/* 品牌 */}
       <div className="flex items-center gap-2.5 px-5 py-5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
+        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-on-primary">
           <Send className="h-5 w-5" />
         </div>
         <div className="leading-tight">
           <div className="text-sm font-bold text-slate-900">{nav.brandTitle}</div>
           <div className="text-[11px] text-slate-400">{nav.brandSub}</div>
         </div>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-label={dict.ui.closeMenu}
+          className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 md:hidden"
+        >
+          <X className="h-5 w-5" />
+        </button>
       </div>
 
       {/* 导航 */}
@@ -114,6 +148,7 @@ export function Sidebar({
                   <Link
                     key={item.href}
                     href={item.href}
+                    onClick={() => setOpen(false)}
                     className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                       active
                         ? "bg-indigo-50 text-indigo-700"
@@ -132,7 +167,7 @@ export function Sidebar({
       </nav>
 
       {/* 语言切换 + 用户 + 退出 */}
-      <div className="border-t border-slate-200 p-3">
+      <div className="flex-none border-t border-slate-200 p-3">
         <div className="mb-2 flex items-center justify-end gap-2 px-2">
           <ThemeToggle />
           <LocaleSwitcher />
@@ -159,5 +194,6 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+    </>
   );
 }

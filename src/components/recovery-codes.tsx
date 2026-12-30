@@ -37,7 +37,7 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
       <form action={dismissRecoveryAction}>
         <button
           type="submit"
-          className="flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+          className="flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition hover:bg-indigo-700"
         >
           {t.recoveryEnter}
         </button>

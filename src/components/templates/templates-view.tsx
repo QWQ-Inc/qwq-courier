@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Pencil, Trash2, Power, FileText } from "lucide-react";
+import { Plus, Pencil, Trash2, FileText } from "lucide-react";
 import { useI18n } from "../i18n-provider";
 import { METHOD_KEYS, type MethodKey } from "@/lib/constants";
 import { TemplateDialog, type GroupOpt, type TemplateEdit } from "./template-dialog";
 import { deleteTemplateAction, setTemplateEnabledAction } from "@/lib/actions/templates";
+import { extractTemplateVars } from "@/lib/template-vars";
 import {
   NewFolderButton,
   FolderHeader,
@@ -13,12 +14,29 @@ import {
   groupByFolder,
   type FolderDTO,
 } from "@/components/folders/folders-ui";
+import { SegmentedControl } from "../ui/segmented";
+import { SectionHead } from "../ui/section-head";
+import { EmptyState } from "../ui/empty-state";
+import { TableCard, Th, Tr, Td } from "../ui/table";
+import { Switch } from "../ui/switch";
+import { btnCls, iconBtnCls } from "../ui/button";
+import { MethodMark } from "../method-mark";
 
 export type TemplateDTO = TemplateEdit & {
   groupName: string | null;
   enabled: boolean;
   folderId?: string | null;
 };
+
+function varsOf(tpl: TemplateDTO): string[] {
+  try {
+    const v = JSON.parse(tpl.variables || "[]") as string[];
+    if (Array.isArray(v) && v.length > 0) return v;
+  } catch {
+    /* 忽略 */
+  }
+  return extractTemplateVars(tpl.content || "");
+}
 
 export function TemplatesView({
   templates,
@@ -31,7 +49,7 @@ export function TemplatesView({
   allowedMethods: string[] | null;
   folders: FolderDTO[];
 }) {
-  const { dict, locale } = useI18n();
+  const { dict } = useI18n();
   const t = dict.templates;
   const methodKeys = allowedMethods
     ? METHOD_KEYS.filter((m) => allowedMethods.includes(m))
@@ -44,61 +62,80 @@ export function TemplatesView({
   });
 
   const filtered = activeMethod === "ALL" ? templates : templates.filter((x) => x.method === activeMethod);
-  const allLabel = locale === "zh" ? "全部" : "All";
+  const countOf = (m: MethodKey) => templates.filter((x) => x.method === m).length;
+  const openNew = () =>
+    setDialog({ open: true, method: activeMethod === "ALL" ? defaultMethod : activeMethod });
 
   return (
     <div>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          <Tab active={activeMethod === "ALL"} onClick={() => setActiveMethod("ALL")}>
-            {allLabel}
-          </Tab>
-          {methodKeys.map((m) => (
-            <Tab key={m} active={activeMethod === m} onClick={() => setActiveMethod(m)}>
-              {dict.methods[m]}
-            </Tab>
-          ))}
-        </div>
-        <div className="flex items-center gap-2">
-          <NewFolderButton kind="TEMPLATE" />
-          <button
-            onClick={() =>
-              setDialog({ open: true, method: activeMethod === "ALL" ? defaultMethod : activeMethod })
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-          >
-            <Plus className="h-4 w-4" />
-            {t.newTemplate}
-          </button>
-        </div>
-      </div>
+      <SegmentedControl
+        value={activeMethod}
+        onChange={setActiveMethod}
+        ariaLabel={t.method}
+        className="mb-5"
+        options={[
+          { value: "ALL" as const, label: dict.channels.filterAll },
+          ...methodKeys.map((m) => ({
+            value: m,
+            label: (
+              <>
+                {dict.methods[m]}
+                {countOf(m) > 0 && <span className="text-[11px] text-slate-400">{countOf(m)}</span>}
+              </>
+            ),
+          })),
+        ]}
+      />
+
+      <SectionHead title={t.listTitle} hint={t.listHint}>
+        <NewFolderButton kind="TEMPLATE" />
+        <button onClick={openNew} className={btnCls("primary")}>
+          <Plus className="h-4 w-4" />
+          {t.newTemplate}
+        </button>
+      </SectionHead>
 
       {filtered.length === 0 && folders.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-card p-12 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-            <FileText className="h-6 w-6" />
-          </div>
-          <p className="mt-4 text-sm text-slate-400">{t.noTemplates}</p>
-        </div>
+        <EmptyState icon={FileText} title={t.noTemplatesTitle} description={t.noTemplatesDesc}>
+          <button onClick={openNew} className={btnCls("primary", "sm")}>
+            <Plus className="h-3.5 w-3.5" />
+            {t.newTemplate}
+          </button>
+        </EmptyState>
       ) : (
         groupByFolder(filtered, folders).map((section) => {
           if (!section.folder && section.items.length === 0) return null;
           return (
-            <div key={section.folder?.id ?? "_uncat"}>
-              <FolderHeader folder={section.folder} count={section.items.length} />
+            <div key={section.folder?.id ?? "_uncat"} className="mb-4">
+              {(folders.length > 0 || section.folder) && (
+                <FolderHeader folder={section.folder} count={section.items.length} />
+              )}
               {section.items.length === 0 ? (
                 <p className="pb-2 pl-6 text-xs text-slate-300">—</p>
               ) : (
-                <div className="grid gap-4 md:grid-cols-2">
-                  {section.items.map((tpl) => (
-                    <TemplateCard
-                      key={tpl.id}
-                      tpl={tpl}
-                      folders={folders}
-                      onEdit={() => setDialog({ open: true, edit: tpl, method: tpl.method as MethodKey })}
-                    />
-                  ))}
-                </div>
+                <TableCard>
+                  <thead>
+                    <tr>
+                      <Th>{t.colTemplate}</Th>
+                      <Th>{t.colMethod}</Th>
+                      <Th>{t.colGroup}</Th>
+                      <Th>{t.colVars}</Th>
+                      <Th>{t.colContent}</Th>
+                      <Th>{t.colStatus}</Th>
+                      <Th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {section.items.map((tpl) => (
+                      <TemplateRow
+                        key={tpl.id}
+                        tpl={tpl}
+                        folders={folders}
+                        onEdit={() => setDialog({ open: true, edit: tpl, method: tpl.method as MethodKey })}
+                      />
+                    ))}
+                  </tbody>
+                </TableCard>
               )}
             </div>
           );
@@ -119,20 +156,7 @@ export function TemplatesView({
   );
 }
 
-function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-        active ? "bg-indigo-600 text-white" : "bg-card text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function TemplateCard({
+function TemplateRow({
   tpl,
   folders,
   onEdit,
@@ -143,55 +167,41 @@ function TemplateCard({
 }) {
   const { dict } = useI18n();
   const t = dict.templates;
+  const vars = varsOf(tpl);
   return (
-    <div className={`rounded-xl border border-slate-200 bg-card p-4 ${tpl.enabled ? "" : "opacity-70"}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600">
-              {dict.methods[tpl.method as MethodKey] ?? tpl.method}
-            </span>
-            <span className="truncate text-sm font-semibold text-slate-900">{tpl.name}</span>
-            {!tpl.enabled && <span className="text-xs text-slate-400">· {t.disabledTag}</span>}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">{tpl.code}</code>
-            {tpl.groupName && (
-              <>
-                <span>·</span>
-                <span>
-                  {t.groupLabel}: {tpl.groupName}
-                </span>
-              </>
-            )}
-          </div>
+    <Tr className={tpl.enabled ? "" : "opacity-70"}>
+      <Td>
+        <strong className="block max-w-56 truncate font-semibold text-slate-900">{tpl.name}</strong>
+        <div className="font-mono text-xs text-slate-400" translate="no">
+          {tpl.code}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <MoveToFolderSelect
-            kind="TEMPLATE"
-            itemId={tpl.id}
-            currentFolderId={tpl.folderId}
-            folders={folders}
-          />
-          <form action={setTemplateEnabledAction}>
-            <input type="hidden" name="id" value={tpl.id} />
-            <input type="hidden" name="enabled" value={(!tpl.enabled).toString()} />
-            <button
-              type="submit"
-              title={tpl.enabled ? t.disable : t.enable}
-              className={`rounded-lg p-1.5 ${
-                tpl.enabled ? "text-emerald-500 hover:bg-emerald-50" : "text-slate-300 hover:bg-slate-100"
-              }`}
-            >
-              <Power className="h-4 w-4" />
-            </button>
-          </form>
-          <button
-            onClick={onEdit}
-            title={t.edit}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-          >
-            <Pencil className="h-4 w-4" />
+      </Td>
+      <Td className="whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-[13px] text-slate-700">
+          <MethodMark method={tpl.method} size={14} />
+          {dict.methods[tpl.method as MethodKey] ?? tpl.method}
+        </span>
+      </Td>
+      <Td className="whitespace-nowrap text-[13px] text-slate-600">{tpl.groupName ?? "—"}</Td>
+      <Td className="font-mono text-xs text-slate-500">
+        <span translate="no">{vars.length > 0 ? vars.join(", ") : "—"}</span>
+      </Td>
+      <Td className="text-xs text-slate-500">
+        <span className="line-clamp-2 max-w-72 break-all">{tpl.content || "—"}</span>
+      </Td>
+      <Td>
+        <form action={setTemplateEnabledAction} className="flex">
+          <input type="hidden" name="id" value={tpl.id} />
+          <input type="hidden" name="enabled" value={(!tpl.enabled).toString()} />
+          <Switch type="submit" size="sm" checked={tpl.enabled} title={tpl.enabled ? t.disable : t.enable} />
+        </form>
+      </Td>
+      <Td align="right" className="whitespace-nowrap">
+        <div className="flex items-center justify-end gap-1">
+          <MoveToFolderSelect kind="TEMPLATE" itemId={tpl.id} currentFolderId={tpl.folderId} folders={folders} />
+          <button onClick={onEdit} className={btnCls("ghost", "sm")}>
+            <Pencil className="h-3.5 w-3.5" />
+            {t.edit}
           </button>
           <form
             action={deleteTemplateAction}
@@ -200,21 +210,12 @@ function TemplateCard({
             }}
           >
             <input type="hidden" name="id" value={tpl.id} />
-            <button
-              type="submit"
-              title={t.delete}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
-            >
+            <button type="submit" title={t.delete} className={iconBtnCls("danger")}>
               <Trash2 className="h-4 w-4" />
             </button>
           </form>
         </div>
-      </div>
-      {tpl.content && (
-        <p className="mt-2 line-clamp-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-          {tpl.content}
-        </p>
-      )}
-    </div>
+      </Td>
+    </Tr>
   );
 }

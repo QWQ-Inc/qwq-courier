@@ -41,7 +41,7 @@ export function FaxConsole({ groups }: { groups: { code: string; name: string }[
         <button
           type="submit"
           disabled={pending}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-on-primary hover:bg-indigo-700 disabled:opacity-60"
         >
           <Printer className="h-4 w-4" />
           {pending ? t.sending : t.send}
