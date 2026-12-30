@@ -367,7 +367,7 @@ const zh = {
     quotaSynced: "同步于",
     quotaRefresh: "刷新上游额度",
     quotaNever: "尚未同步",
-    quotaHomeNotice: "有 {n} 个渠道上游额度偏低、已用尽或已暂停，去「渠道配置」查看 →",
+    quotaHomeNotice: "有 {n} 个渠道上游额度偏低、已用尽或已暂停，去「渠道配置」查看",
     quotaNotice: "以下渠道上游额度偏低、已用尽或已暂停（已用尽 / 暂停的渠道发送时会被自动跳过）：",
     quotaStatus: {
       ok: "正常",
@@ -1169,7 +1169,7 @@ const en: Dictionary = {
     quotaSynced: "synced",
     quotaRefresh: "Refresh upstream quota",
     quotaNever: "not synced yet",
-    quotaHomeNotice: "{n} channel(s) are low on upstream quota, exhausted or paused — view in Channels →",
+    quotaHomeNotice: "{n} channel(s) are low on upstream quota, exhausted or paused — view in Channels",
     quotaNotice: "These channels are low on upstream quota, exhausted or paused (exhausted / paused channels are skipped automatically):",
     quotaStatus: {
       ok: "OK",
