@@ -1,9 +1,13 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Send, CheckCircle2, XCircle, FlaskConical, Wand2, ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Send, CheckCircle2, XCircle, FlaskConical, Wand2, ChevronDown, Boxes, FileText } from "lucide-react";
 import { useI18n } from "../i18n-provider";
 import { Field, inputCls, selectCls } from "../ui/field";
+import { PickCard, PickGrid } from "../ui/pick-card";
+import { EmptyState } from "../ui/empty-state";
+import { btnCls } from "../ui/button";
 import { useFormValues } from "../ui/use-form-values";
 import { providerLabel, type MethodKey } from "@/lib/constants";
 import { extractTemplateVars, varsToJson, safeParseVars } from "@/lib/template-vars";
@@ -28,35 +32,6 @@ function templateVars(tpl?: TemplateOpt): string[] {
     /* 忽略 */
   }
   return extractTemplateVars(tpl.content || "");
-}
-
-function ModeCard({
-  checked,
-  onClick,
-  label,
-  hint,
-}: {
-  checked: boolean;
-  onClick: () => void;
-  label: string;
-  hint: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex-1 rounded-lg border px-3 py-2 text-left transition ${
-        checked
-          ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500"
-          : "border-slate-300 hover:bg-slate-50"
-      }`}
-    >
-      <div className={`text-sm font-medium ${checked ? "text-indigo-700" : "text-slate-700"}`}>
-        {label}
-      </div>
-      <div className="mt-0.5 text-xs text-slate-400">{hint}</div>
-    </button>
-  );
 }
 
 export function TestConsole({
@@ -94,35 +69,38 @@ export function TestConsole({
 
   if (channels.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-300 bg-card p-12 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-          <FlaskConical className="h-6 w-6" />
-        </div>
-        <p className="mt-4 text-sm text-slate-400">{t.noChannels}</p>
-      </div>
+      <EmptyState icon={FlaskConical} title={t.noChannelsTitle} description={t.noChannels}>
+        <Link href="/channels" className={btnCls("primary", "sm")}>
+          {t.goChannels}
+        </Link>
+      </EmptyState>
     );
   }
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <form action={action} className="space-y-4 rounded-xl border border-slate-200 bg-card p-5">
+      <form action={action} className="space-y-4 rounded-xl border border-slate-100 bg-card p-5">
         <input type="hidden" name="mode" value={mode} />
 
         <Field label={t.modeLabel}>
-          <div className="flex gap-2">
-            <ModeCard
-              checked={mode === "CHANNEL"}
+          <PickGrid cols={1}>
+            <PickCard
+              trailing="radio"
+              icon={<Boxes className="h-[18px] w-[18px]" />}
+              selected={mode === "CHANNEL"}
               onClick={() => setMode("CHANNEL")}
-              label={t.modeChannel}
-              hint={t.modeChannelHint}
+              title={t.modeChannel}
+              desc={t.modeChannelHint}
             />
-            <ModeCard
-              checked={mode === "TEMPLATE"}
+            <PickCard
+              trailing="radio"
+              icon={<FileText className="h-[18px] w-[18px]" />}
+              selected={mode === "TEMPLATE"}
               onClick={() => setMode("TEMPLATE")}
-              label={t.modeTemplate}
-              hint={t.modeTemplateHint}
+              title={t.modeTemplate}
+              desc={t.modeTemplateHint}
             />
-          </div>
+          </PickGrid>
         </Field>
 
         {mode === "CHANNEL" ? (
@@ -161,7 +139,7 @@ export function TestConsole({
             </Field>
 
             {/* 模板 → JSON 助手（仅按渠道测试时需要手填 JSON）*/}
-            <div className="rounded-lg border border-slate-200 bg-slate-50">
+            <div className="rounded-lg border border-slate-100 bg-page">
               <button
                 type="button"
                 onClick={() => setHelperOpen((v) => !v)}
@@ -244,11 +222,7 @@ export function TestConsole({
           </>
         )}
 
-        <button
-          type="submit"
-          disabled={pending}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-        >
+        <button type="submit" disabled={pending} className={btnCls("primary", "md", "w-full")}>
           <Send className="h-4 w-4" />
           {pending ? t.sending : t.send}
         </button>
@@ -287,9 +261,7 @@ export function TestConsole({
             )}
           </div>
         ) : (
-          <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">
-            {t.hint}
-          </div>
+          <EmptyState icon={Send} title={t.resultEmptyTitle} description={t.hint} />
         )}
       </div>
     </div>

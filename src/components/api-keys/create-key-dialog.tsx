@@ -3,37 +3,13 @@
 import { useActionState, useEffect, useState } from "react";
 import { createApiKeyAction, type KeyFormState } from "@/lib/actions/api-keys";
 import { useI18n } from "../i18n-provider";
-import { Modal } from "../ui/modal";
-import { Field, inputCls } from "../ui/field";
+import { KeyRound } from "lucide-react";
+import { Modal, ModalFooter } from "../ui/modal";
+import { Field, FormError, inputCls } from "../ui/field";
+import { SegmentedControl } from "../ui/segmented";
+import { btnCls } from "../ui/button";
 import { useFormValues } from "../ui/use-form-values";
 import { METHOD_KEYS, type MethodKey } from "@/lib/constants";
-
-function RadioCard({
-  checked,
-  onClick,
-  label,
-  hint,
-}: {
-  checked: boolean;
-  onClick: () => void;
-  label: string;
-  hint?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition ${
-        checked
-          ? "border-indigo-500 bg-indigo-50 text-indigo-700 ring-1 ring-indigo-500"
-          : "border-slate-300 text-slate-600 hover:bg-slate-50"
-      }`}
-    >
-      <div className="font-medium">{label}</div>
-      {hint && <div className="text-xs text-slate-400">{hint}</div>}
-    </button>
-  );
-}
 
 export function CreateKeyDialog({
   open,
@@ -73,38 +49,40 @@ export function CreateKeyDialog({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={t.createKey}>
+    <Modal open={open} onClose={onClose} title={t.createKey} icon={KeyRound}>
       <form action={action} className="space-y-4">
         <Field label={t.keyName}>
           <input name="name" {...bind("name")} placeholder={t.keyNamePlaceholder} className={inputCls} />
         </Field>
 
         <Field label={t.type}>
-          <div className="flex gap-2">
-            <RadioCard checked={type === "TEST"} onClick={() => setType("TEST")} label={dict.keyTypes.TEST} />
-            <RadioCard
-              checked={type === "PRODUCTION"}
-              onClick={() => setType("PRODUCTION")}
-              label={dict.keyTypes.PRODUCTION}
-            />
-          </div>
+          <SegmentedControl
+            value={type}
+            onChange={setType}
+            ariaLabel={t.type}
+            options={[
+              { value: "TEST", label: dict.keyTypes.TEST },
+              { value: "PRODUCTION", label: dict.keyTypes.PRODUCTION },
+            ]}
+          />
           <input type="hidden" name="type" value={type} />
         </Field>
 
         <Field label={t.scopeTypeLabel}>
-          <div className="flex gap-2">
-            <RadioCard checked={scopeType === "FULL"} onClick={() => setScopeType("FULL")} label={t.scopeFull} />
-            <RadioCard
-              checked={scopeType === "SCOPED"}
-              onClick={() => setScopeType("SCOPED")}
-              label={t.scopeScoped}
-            />
-          </div>
+          <SegmentedControl
+            value={scopeType}
+            onChange={setScopeType}
+            ariaLabel={t.scopeTypeLabel}
+            options={[
+              { value: "FULL", label: t.scopeFull },
+              { value: "SCOPED", label: t.scopeScoped },
+            ]}
+          />
           <input type="hidden" name="scopeType" value={scopeType} />
         </Field>
 
         {scopeType === "SCOPED" && (
-          <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3">
+          <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-100 bg-page p-3 sm:grid-cols-3">
             {METHOD_KEYS.map((m) => (
               <label key={m} className="flex items-center gap-2 text-sm text-slate-700">
                 <input
@@ -150,26 +128,16 @@ export function CreateKeyDialog({
           </label>
         )}
 
-        {state?.error && (
-          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{state.error}</p>
-        )}
+        <FormError>{state?.error}</FormError>
 
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
+        <ModalFooter>
+          <button type="button" onClick={onClose} className={btnCls("secondary")}>
             {t.cancel}
           </button>
-          <button
-            type="submit"
-            disabled={pending}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
+          <button type="submit" disabled={pending} className={btnCls("primary")}>
             {pending ? t.creating : t.create}
           </button>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );

@@ -50,6 +50,18 @@
 
   --scrollbar: rgb(208 206 212);
 
+  /* 控件层（StackEnigma 消息分发的长条卡片 / 分段控件 / 代码块） */
+  --raised: #fff;
+  --segmented-track: rgb(239 239 239);
+  --segmented-border: rgb(232 232 232);
+  --segmented-inset: inset 0 1px 2px rgb(0 0 0 / 0.07);
+  --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.08);
+  --row-hover: rgb(245 244 245 / 0.6);
+  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+  --sh-dialog: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --overlay: rgb(0 0 0 / 0.45);
+  --code-bg: rgb(247 247 247);
+
   --font: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo,
@@ -96,6 +108,28 @@
   --warn-border: rgb(245 210 122 / 0.25);
 
   --scrollbar: rgb(44 57 80);
+
+  --raised: rgb(30 41 61);
+  --segmented-track: rgb(13 19 31);
+  --segmented-border: rgb(35 46 66);
+  --segmented-inset: inset 0 1px 3px rgb(0 0 0 / 0.55);
+  --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.45);
+  --row-hover: rgb(24 33 50);
+  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --sh-dialog: 0 20px 25px -5px rgb(0 0 0 / 0.5), 0 8px 10px -6px rgb(0 0 0 / 0.5);
+  --overlay: rgb(0 0 0 / 0.62);
+  --code-bg: rgb(13 19 31);
+}
+
+/* 长条卡片的悬停 / 选中色（随 --accent、--raised 翻转） */
+:root,
+:root[data-theme="dark"] {
+  --pick-edge: color-mix(in srgb, var(--accent) 60%, var(--border-strong));
+  --pick-hover: color-mix(in srgb, var(--accent) 5%, var(--raised));
+  --pick-on: color-mix(in srgb, var(--accent) 8%, var(--raised));
+  --pick-on-hover: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  --pick-ring: color-mix(in srgb, var(--accent) 18%, transparent);
+  --pick-ic-on: color-mix(in srgb, var(--accent) 45%, var(--border-main));
 }
 
 /* 把 Tailwind 调色板映射到上面的 token（随主题翻转） */
@@ -160,6 +194,23 @@
   /* 卡片表面（替换 bg-white，随主题翻转） */
   --color-card: var(--card);
   --color-page: var(--page);
+  --color-raised: var(--raised);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-seg-track: var(--segmented-track);
+  --color-seg-border: var(--segmented-border);
+  --color-row-hover: var(--row-hover);
+  --color-code: var(--code-bg);
+  --color-pick-edge: var(--pick-edge);
+  --color-pick-hover: var(--pick-hover);
+  --color-pick-on: var(--pick-on);
+  --color-pick-on-hover: var(--pick-on-hover);
+  --color-pick-ring: var(--pick-ring);
+  --color-pick-ic-on: var(--pick-ic-on);
+  --shadow-seg-inset: var(--segmented-inset);
+  --shadow-seg-raised: var(--segmented-raised);
+  --shadow-raised: var(--sh-sm);
+  --shadow-modal: var(--sh-dialog);
 }
 
 html,

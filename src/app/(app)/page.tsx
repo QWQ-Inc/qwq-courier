@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { MethodMark } from "@/components/method-mark";
 import type { MethodKey } from "@/lib/constants";
 import {
   Activity,
@@ -32,7 +34,7 @@ function StatCard({
     indigo: "bg-indigo-50 text-indigo-600",
   };
   return (
-    <div className="rounded-xl border border-slate-200 bg-card p-5">
+    <div className="rounded-xl border border-slate-100 bg-card p-5">
       <div className="flex items-center justify-between">
         <span className="text-sm text-slate-500">{label}</span>
         <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${tones[tone]}`}>
@@ -100,15 +102,18 @@ export default async function DashboardPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-5">
         {/* 各板块调用分布 */}
-        <div className="lg:col-span-3 rounded-xl border border-slate-200 bg-card p-5">
+        <div className="lg:col-span-3 rounded-xl border border-slate-100 bg-card p-5">
           <h2 className="text-sm font-semibold text-slate-900">{d.methodDistribution}</h2>
           {methodStats.length === 0 ? (
-            <p className="mt-8 mb-6 text-center text-sm text-slate-400">{d.noCallsToday}</p>
+            <div className="mt-4">
+              <EmptyState compact icon={Activity} title={d.noCallsToday} />
+            </div>
           ) : (
             <div className="mt-4 space-y-3">
               {methodStats.map((m) => (
                 <div key={m.method} className="flex items-center gap-3">
-                  <span className="w-28 shrink-0 text-sm text-slate-600">
+                  <span className="flex w-28 shrink-0 items-center gap-1.5 text-sm text-slate-600">
+                    <MethodMark method={m.method} size={14} />
                     {dict.methods[m.method] ?? m.method}
                   </span>
                   <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
@@ -127,7 +132,7 @@ export default async function DashboardPage() {
         </div>
 
         {/* 配置概览 */}
-        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-card p-5">
+        <div className="lg:col-span-2 rounded-xl border border-slate-100 bg-card p-5">
           <h2 className="text-sm font-semibold text-slate-900">{d.configOverview}</h2>
           <div className="mt-4 grid grid-cols-2 gap-3">
             {[
@@ -136,7 +141,7 @@ export default async function DashboardPage() {
               { label: d.templates, value: templateCount, icon: FileText },
               { label: d.apiKeys, value: keyCount, icon: KeyRound },
             ].map((s) => (
-              <div key={s.label} className="rounded-lg bg-slate-50 p-3">
+              <div key={s.label} className="rounded-lg border border-slate-100 bg-page p-3">
                 <s.icon className="h-4 w-4 text-slate-400" />
                 <div className="mt-2 text-lg font-bold text-slate-900">{s.value}</div>
                 <div className="text-xs text-slate-500">{s.label}</div>
