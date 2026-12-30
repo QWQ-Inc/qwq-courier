@@ -204,7 +204,7 @@ export function ChannelsView({
               {section.items.length === 0 ? (
                 <p className="pb-2 pl-6 text-xs text-slate-300">—</p>
               ) : (
-                <div className="grid gap-3 pb-2">
+                <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
                   {section.items.map((g) => (
                     <GroupCard
                       key={g.id}
@@ -298,14 +298,14 @@ function GroupCard({
   const order = new Map(group.channels.map((ch, i) => [ch.id, i + 1]));
 
   const renderRoute = (ch: ChannelDTO) => (
-    <div key={ch.id} className="flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-row-hover">
+    <div key={ch.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2 transition-colors hover:bg-row-hover">
       <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-raised text-[11.5px] shadow-[var(--sh-sm)] text-slate-500">
         {order.get(ch.id)}
       </span>
       <PickIcon size="sm">
         <ProviderMark provider={ch.provider} method={group.method} size={16} />
       </PickIcon>
-      <div className={`flex min-w-0 flex-1 flex-col text-[13px] ${ch.enabled ? "" : "opacity-60"}`}>
+      <div className={`flex min-w-[9rem] flex-1 flex-col text-[13px] ${ch.enabled ? "" : "opacity-60"}`}>
         <strong className="truncate font-semibold text-slate-900">{ch.name}</strong>
         <span className="truncate text-xs text-slate-400">
           {providerLabel(ch.provider, locale)} · {c.weight} {ch.weight}
@@ -315,7 +315,7 @@ function GroupCard({
         </span>
         {ch.quota && <QuotaLine channelId={ch.id} q={ch.quota} />}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         <MoveToFolderSelect kind="CHANNEL" itemId={ch.id} currentFolderId={ch.folderId} folders={channelFolders} />
         <form action={setChannelEnabledAction} className="mx-1 flex">
           <input type="hidden" name="id" value={ch.id} />
@@ -347,7 +347,7 @@ function GroupCard({
   );
 
   return (
-    <div className="flex flex-col gap-3 glass rounded-xl px-4 py-3.5">
+    <div className="flex min-w-0 flex-col gap-3 glass rounded-xl px-4 py-3.5">
       {/* 头部：名称 + 方式 + 状态；右侧工具栏 */}
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="flex min-w-0 items-start gap-3">

@@ -24,7 +24,7 @@ export default async function AppLayout({
   const showBar = user.instanceAdmin ? tenants.length > 1 : user.activeTenantId !== DEFAULT_TENANT_ID;
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-dvh flex-col md:flex-row">
       <Sidebar
         userName={user.displayName ?? user.username}
         role={user.role}
@@ -33,7 +33,7 @@ export default async function AppLayout({
         limits={user.limits}
       />
       <main className="min-w-0 flex-1">
-        <div className="mx-auto max-w-6xl px-6 py-8">
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
           {showBar && (
             <TenantBar
               instanceAdmin={user.instanceAdmin}

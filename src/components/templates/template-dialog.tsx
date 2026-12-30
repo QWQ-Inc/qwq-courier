@@ -8,7 +8,7 @@ import {
   type FormState,
 } from "@/lib/actions/templates";
 import { useI18n } from "../i18n-provider";
-import { Modal, ModalFooter } from "../ui/modal";
+import { Modal, ModalCancel, ModalFooter } from "../ui/modal";
 import { Field, FormError, FormRow, inputCls, selectCls } from "../ui/field";
 import { useFormValues } from "../ui/use-form-values";
 import { btnCls } from "../ui/button";
@@ -232,9 +232,9 @@ export function TemplateDialog({
         <FormError>{state?.error}</FormError>
 
         <ModalFooter>
-          <button type="button" onClick={onClose} className={btnCls("secondary")}>
+          <ModalCancel>
             {t.cancel}
-          </button>
+          </ModalCancel>
           <button type="submit" disabled={pending} className={btnCls("primary")}>
             {pending ? t.saving : edit ? t.save : t.create}
           </button>

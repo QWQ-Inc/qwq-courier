@@ -4,7 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { Layers } from "lucide-react";
 import { createGroupAction, updateGroupAction, type FormState } from "@/lib/actions/channels";
 import { useI18n } from "../i18n-provider";
-import { Modal, ModalFooter } from "../ui/modal";
+import { Modal, ModalCancel, ModalFooter } from "../ui/modal";
 import { Field, FormError, FormRow, inputCls } from "../ui/field";
 import { useFormValues } from "../ui/use-form-values";
 import { Picker, PickedSummary } from "../ui/pick-card";
@@ -91,9 +91,9 @@ export function GroupDialog({
             }}
           />
           <ModalFooter>
-            <button type="button" onClick={onClose} className={btnCls("secondary")}>
+            <ModalCancel>
               {c.cancel}
-            </button>
+            </ModalCancel>
           </ModalFooter>
         </>
       ) : (
@@ -142,9 +142,9 @@ export function GroupDialog({
           <FormError>{state?.error}</FormError>
 
           <ModalFooter>
-            <button type="button" onClick={onClose} className={btnCls("secondary")}>
+            <ModalCancel>
               {c.cancel}
-            </button>
+            </ModalCancel>
             <button type="submit" disabled={pending} className={btnCls("primary")}>
               {pending ? c.saving : edit ? c.save : c.create}
             </button>

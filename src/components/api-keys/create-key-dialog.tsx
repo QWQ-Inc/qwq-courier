@@ -4,7 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { createApiKeyAction, type KeyFormState } from "@/lib/actions/api-keys";
 import { useI18n } from "../i18n-provider";
 import { KeyRound } from "lucide-react";
-import { Modal, ModalFooter } from "../ui/modal";
+import { Modal, ModalCancel, ModalFooter } from "../ui/modal";
 import { Field, FormError, inputCls } from "../ui/field";
 import { SegmentedControl } from "../ui/segmented";
 import { btnCls } from "../ui/button";
@@ -131,9 +131,9 @@ export function CreateKeyDialog({
         <FormError>{state?.error}</FormError>
 
         <ModalFooter>
-          <button type="button" onClick={onClose} className={btnCls("secondary")}>
+          <ModalCancel>
             {t.cancel}
-          </button>
+          </ModalCancel>
           <button type="submit" disabled={pending} className={btnCls("primary")}>
             {pending ? t.creating : t.create}
           </button>
