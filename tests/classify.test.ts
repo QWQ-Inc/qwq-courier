@@ -60,7 +60,7 @@ describe("引擎：永久失败立即停止，临时失败换渠道", () => {
     const p1 = fakeProvider(async () => ({ ok: false, error: "invalid phone", permanent: true, code: "X" }));
     const p2 = fakeProvider(second);
     const { group } = await makeGroup({ strategy: "PRIORITY", channels: [{ provider: p1, priority: 1 }, { provider: p2, priority: 2 }] });
-    const r = await resolveTarget({ group: group.code }, { content: "hi", to: "x" });
+    const r = await resolveTarget({ group: group.code }, { content: "hi", to: "x" }, "default");
     if (!r.ok) throw new Error("resolve failed");
     const o = await dispatchResolved(r.target);
     expect(o.ok).toBe(false);
@@ -75,7 +75,7 @@ describe("引擎：永久失败立即停止，临时失败换渠道", () => {
     const p1 = fakeProvider(async () => ({ ok: false, error: "HTTP 503" }));
     const p2 = fakeProvider(async () => ({ ok: true, info: "done", providerMessageId: "pm-1" }));
     const { group, channels } = await makeGroup({ strategy: "PRIORITY", channels: [{ provider: p1, priority: 1 }, { provider: p2, priority: 2 }] });
-    const r = await resolveTarget({ group: group.code }, { content: "hi" });
+    const r = await resolveTarget({ group: group.code }, { content: "hi" }, "default");
     if (!r.ok) throw new Error("resolve failed");
     const o = await dispatchResolved(r.target);
     expect(o.ok).toBe(true);
@@ -87,7 +87,7 @@ describe("引擎：永久失败立即停止，临时失败换渠道", () => {
   it("全部临时失败 → 503 all_channels_failed（可重试）", async () => {
     const p1 = fakeProvider(async () => ({ ok: false, error: "boom" }));
     const { group } = await makeGroup({ channels: [{ provider: p1 }, { provider: p1 }] });
-    const r = await resolveTarget({ group: group.code }, { content: "hi" });
+    const r = await resolveTarget({ group: group.code }, { content: "hi" }, "default");
     if (!r.ok) throw new Error("resolve failed");
     const o = await dispatchResolved(r.target);
     expect(o.status).toBe(503);
@@ -106,7 +106,7 @@ describe("引擎：永久失败立即停止，临时失败换渠道", () => {
       strategy: "PRIORITY",
       channels: [{ provider: p1, priority: 1 }, { provider: p2, priority: 2 }, { provider: p3, priority: 3 }],
     });
-    const r = await resolveTarget({ group: group.code }, { content: "hi" });
+    const r = await resolveTarget({ group: group.code }, { content: "hi" }, "default");
     if (!r.ok) throw new Error("resolve failed");
     const o = await dispatchResolved(r.target, { attemptTimeoutMs: 200 });
     expect(o.ok).toBe(true);
@@ -116,7 +116,7 @@ describe("引擎：永久失败立即停止，临时失败换渠道", () => {
   it("整体截止时间：到点即停，返回 deadline_exceeded", async () => {
     const slow = fakeProvider(() => new Promise(() => {}));
     const { group } = await makeGroup({ channels: [{ provider: slow }, { provider: slow }, { provider: slow }] });
-    const r = await resolveTarget({ group: group.code }, { content: "hi" });
+    const r = await resolveTarget({ group: group.code }, { content: "hi" }, "default");
     if (!r.ok) throw new Error("resolve failed");
     const t0 = Date.now();
     const o = await dispatchResolved(r.target, { deadlineAt: Date.now() + 300, attemptTimeoutMs: 10_000 });

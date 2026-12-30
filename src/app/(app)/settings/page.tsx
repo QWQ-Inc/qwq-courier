@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { listIamUsers, iamScopeForUser } from "@/lib/iam-core";
 import { getI18n } from "@/lib/i18n/server";
 import { requireUser } from "@/lib/auth";
 import { isSsoEnabled } from "@/lib/sso";
@@ -21,16 +21,13 @@ export default async function SettingsPage({
 
   const accounts: IamDTO[] = isManager
     ? (
-        await prisma.user.findMany({
-          where: { parentId: user.id, role: "IAM" },
-          orderBy: { createdAt: "desc" },
-        })
+        await listIamUsers(iamScopeForUser(user))
       ).map((a) => ({
         id: a.id,
         username: a.username,
         displayName: a.displayName,
         status: a.status,
-        permissions: a.permissions,
+        permissions: JSON.stringify({ features: a.features, methods: a.methods }),
       }))
     : [];
 

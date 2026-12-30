@@ -22,6 +22,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!tokenOk(token, receiptToken(channelId, resolveAuthSecret()))) {
     return NextResponse.json({ success: false, error: "invalid receipt token" }, { status: 401 });
   }
+  // tenant: global —— 回执入口按渠道 id 定位（同入站 webhook），随后只在该渠道所属租户内匹配消息
   const channel = await prisma.channel.findUnique({ where: { id: channelId } });
   if (!channel) return NextResponse.json({ success: false, error: "channel not found" }, { status: 404 });
 
@@ -36,7 +37,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const events = parseReceipts(channel.provider, body);
   let matched = 0;
   for (const ev of events) {
-    if (await applyReceipt({ channelId: channel.id, ...ev }).catch(() => false)) matched++;
+    if (await applyReceipt({ tenantId: channel.tenantId, channelId: channel.id, ...ev }).catch(() => false)) matched++;
   }
   return NextResponse.json({ ...receiptAck(channel.provider), received: events.length, matched });
 }

@@ -28,6 +28,7 @@ export async function POST(req: Request) {
   if (!to) return NextResponse.json({ error: "缺少被叫号码 to / missing callee" }, { status: 400 });
 
   const r = await originateVoiceCall({
+    tenantId: user.activeTenantId,
     channelId,
     group,
     to,

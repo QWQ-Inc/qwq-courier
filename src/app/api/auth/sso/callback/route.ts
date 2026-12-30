@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { getTenant } from "@/lib/tenancy/tenants";
 import {
   getSsoOidcConfig,
   exchangeCodeForToken,
@@ -135,6 +136,9 @@ async function handleCallback(
     return fail("sso_email_denied");
   }
   if (user.status !== "ACTIVE") return fail("sso_disabled");
+  // 所属租户被暂停：拒绝登录
+  const tenant = await getTenant(user.tenantId);
+  if (!tenant || tenant.status !== "ACTIVE") return fail("sso_disabled");
 
   const sessionToken = await createSessionToken({
     uid: user.id,

@@ -1,13 +1,12 @@
 import { Download } from "lucide-react";
-import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
-import { requireFeature } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { allowedMethods } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { FaxConsole } from "@/components/fax/fax-console";
 
 export default async function FaxPage() {
-  const user = await requireFeature("fax");
+  const { user, db } = await requireScope("fax");
   const { locale, dict } = await getI18n();
   const p = dict.pages.fax;
   const t = dict.fax;
@@ -17,8 +16,8 @@ export default async function FaxPage() {
   const canSend = allowed === null || allowed.includes("FAX");
 
   const [groups, jobs] = await Promise.all([
-    prisma.channelGroup.findMany({ where: { method: "FAX" }, orderBy: { createdAt: "asc" } }),
-    prisma.faxJob.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
+    db.channelGroup.findMany({ where: { method: "FAX" }, orderBy: { createdAt: "asc" } }),
+    db.faxJob.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
   ]);
   const groupOpts = groups.map((g) => ({ code: g.code, name: g.name }));
 

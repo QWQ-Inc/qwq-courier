@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac } from "crypto";
 import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
 import { assertPublicHttpUrl } from "./ssrf";
 import { backoffMs, dispatchConfig } from "./config";
 
@@ -28,7 +29,8 @@ async function deliver(d: Delivery): Promise<{ ok: boolean; error?: string }> {
   const ssrf = await assertPublicHttpUrl(d.url);
   if (ssrf) return { ok: false, error: ssrf };
   // 签名密钥：消息回调用发送方 API 密钥的哈希；运营告警（channel.*）用 QUOTA_ALERT_WEBHOOK_SECRET
-  const key = d.apiKeyId ? await prisma.apiKey.findUnique({ where: { id: d.apiKeyId } }) : null;
+  // 签名所用密钥只在回调所属租户内查找
+  const key = d.apiKeyId ? await tenantDb(d.tenantId).apiKey.findUnique({ where: { id: d.apiKeyId } }) : null;
   const signKey = key?.keyHash ?? (d.event.startsWith("channel.") ? process.env.QUOTA_ALERT_WEBHOOK_SECRET : undefined);
   const ts = Math.floor(Date.now() / 1000);
   const headers: Record<string, string> = {
@@ -58,6 +60,7 @@ async function deliver(d: Delivery): Promise<{ ok: boolean; error?: string }> {
 /** 认领并投递到期的回调（CAS 认领，多副本安全）。返回处理条数 */
 export async function processDueWebhooks(limit = 10): Promise<number> {
   const now = new Date();
+  // tenant: global —— 跨租户认领到期回调（回调地址与签名密钥都来自该回调自身的租户）
   const due = await prisma.webhookDelivery.findMany({
     where: {
       status: "PENDING",

@@ -12,7 +12,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "prisma db push || echo '[start] prisma db push failed, starting anyway'; next start",
+    "start": "node prisma/upgrade-tenancy.mjs && prisma db push || echo '[start] prisma db push failed, starting anyway'; next start",
+    "start:app": "next start",
+    "db:upgrade": "node prisma/upgrade-tenancy.mjs && prisma db push",
     "lint": "eslint",
     "test": "vitest run",
     "postinstall": "prisma generate",

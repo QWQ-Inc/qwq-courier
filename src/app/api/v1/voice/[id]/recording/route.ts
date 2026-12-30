@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canUseMethod } from "@/lib/permissions";
 import { authenticateApiKey, extractBearer, keyAllowsMethod } from "@/lib/api-auth";
@@ -11,19 +11,22 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
 
+  let tenantId: string;
   if (extractBearer(req)) {
     const auth = await authenticateApiKey(req);
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
     if (!keyAllowsMethod(auth.key, "VOICE")) {
       return NextResponse.json({ error: "密钥无 VOICE 权限" }, { status: 403 });
     }
+    tenantId = auth.key.tenantId;
   } else {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "未登录 / unauthorized" }, { status: 401 });
     if (!canUseMethod(user, "VOICE")) return NextResponse.json({ error: "无 VOICE 权限" }, { status: 403 });
+    tenantId = user.activeTenantId;
   }
 
-  const call = await prisma.voiceCall.findUnique({ where: { id } });
+  const call = await tenantDb(tenantId).voiceCall.findFirst({ where: { id } });
   if (!call || !call.recordingPath) return NextResponse.json({ error: "no recording" }, { status: 404 });
 
   const buf = await readMedia(call.recordingPath);

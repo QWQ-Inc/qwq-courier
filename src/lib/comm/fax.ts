@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
 import { selectChannelsForGroup } from "@/lib/dispatch/engine";
 import { bumpChannelUsage } from "@/lib/dispatch/counters";
 import { getDriver } from "./registry";
@@ -8,6 +8,7 @@ import { saveMedia } from "./media";
 import type { FaxDocument, FaxInboundEvent } from "./types";
 
 export type FaxSendArgs = {
+  tenantId: string; // 所属租户（必填）：分组/渠道只在本租户内查找
   group?: string; // 传真分组编号（FAX 方式）
   channelId?: string; // 指定渠道（优先于 group）
   to: string;
@@ -35,17 +36,18 @@ export async function sendFax(args: FaxSendArgs): Promise<FaxSendOutcome> {
     return { ok: false, error: "缺少传真文档 / missing document", httpStatus: 400 };
   }
 
+  const db = tenantDb(args.tenantId);
   let channels: { id: string; provider: string; config: string; name: string }[] = [];
   if (args.channelId) {
-    const ch = await prisma.channel.findUnique({ where: { id: args.channelId } });
+    const ch = await db.channel.findFirst({ where: { id: args.channelId } });
     if (!ch || !ch.enabled) return { ok: false, error: "渠道不存在或已停用 / channel not found", httpStatus: 404 };
     channels = [ch];
   } else if (args.group) {
-    const group = await prisma.channelGroup.findUnique({ where: { code: args.group } });
+    const group = await db.channelGroup.findFirst({ where: { code: args.group } });
     if (!group) return { ok: false, error: `分组不存在: ${args.group}`, httpStatus: 404 };
     if (!group.enabled) return { ok: false, error: `分组已停用: ${args.group}`, httpStatus: 400 };
     if (group.method !== "FAX") return { ok: false, error: `分组 ${args.group} 不是传真分组`, httpStatus: 400 };
-    const ordered = await selectChannelsForGroup(group.id);
+    const ordered = await selectChannelsForGroup(group.id, args.tenantId);
     if (!ordered || ordered.length === 0) return { ok: false, error: `分组无可用渠道: ${args.group}`, httpStatus: 400 };
     channels = ordered;
   } else {
@@ -75,7 +77,7 @@ export async function sendFax(args: FaxSendArgs): Promise<FaxSendOutcome> {
     const config = resolveConfig(ch.config);
     const r = await driver.sendFax(config, { to, from, document });
 
-    const job = await prisma.faxJob
+    const job = await db.faxJob
       .create({
         data: {
           direction: "OUTBOUND",
@@ -96,10 +98,10 @@ export async function sendFax(args: FaxSendArgs): Promise<FaxSendOutcome> {
       })
       .catch(() => null);
 
-    await prisma.channel
+    await db.channel
       .update({ where: { id: ch.id }, data: { usageCount: { increment: 1 }, lastUsedAt: new Date() } })
       .catch(() => {});
-    await bumpChannelUsage(ch.id).catch(() => {}); // LEAST_USED 的近期用量
+    await bumpChannelUsage(ch.id, Date.now(), args.tenantId).catch(() => {}); // LEAST_USED 的近期用量
 
     if (r.ok) {
       return { ok: true, jobId: job?.id, providerJobId: r.providerJobId, status: r.status ?? "QUEUED", info: r.info };
@@ -112,12 +114,13 @@ export async function sendFax(args: FaxSendArgs): Promise<FaxSendOutcome> {
 
 /** 持久化入站事件：状态事件回填出站任务；收到新传真则落盘建 INBOUND 记录。 */
 export async function recordFaxInbound(
-  channel: { id: string; provider: string },
+  channel: { id: string; provider: string; tenantId: string },
   event: FaxInboundEvent,
 ): Promise<string | null> {
   if (event.type === "status") {
     if (event.providerJobId) {
-      await prisma.faxJob
+      // 只回填本渠道所属租户的任务，防止伪造的 providerJobId 串改别的租户
+      await tenantDb(channel.tenantId).faxJob
         .updateMany({
           where: { providerJobId: event.providerJobId, direction: "OUTBOUND" },
           data: {
@@ -143,7 +146,7 @@ export async function recordFaxInbound(
     }
   }
 
-  const job = await prisma.faxJob
+  const job = await tenantDb(channel.tenantId).faxJob
     .create({
       data: {
         direction: "INBOUND",

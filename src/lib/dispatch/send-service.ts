@@ -4,15 +4,24 @@ import { keyAllowsMethod } from "@/lib/api-auth";
 import { dispatchResolved, resolveTarget, type DispatchOutcome, type ResolvedTarget } from "./engine";
 import { createMessage, finalizeMessage } from "./messages";
 import { dispatchConfig } from "./config";
+import { reserveTenantSends, type TenantRow } from "@/lib/tenancy/tenants";
 import { assertPublicHttpUrl } from "./ssrf";
 import type { DispatchPayload } from "./types";
 
 // POST /api/v1/send 的业务核心（与 HTTP 解耦，便于单测）：
-//  解析请求体 → 逐目标预校验（存在/启用/权限/内容）→ 同步发送（带整体截止时间）或异步入队 → 组装响应。
+//  解析请求体 → 逐目标预校验（存在/启用/权限/内容）→ 租户限速 / 月配额受理 → 同步发送（带整体截止时间）或异步入队 → 组装响应。
+// 租户：一切分组/模板解析、消息记录都限定在密钥所属租户（key.tenantId）。
 
 export const MAX_TARGETS = 20;
 
-type ApiKeyLike = { id: string; scopeType: string; scopes: string };
+type ApiKeyLike = {
+  id: string;
+  tenantId: string;
+  scopeType: string;
+  scopes: string;
+  /** 密钥所属租户（鉴权时附带）：用于方式限制、租户限速与月配额 */
+  tenant?: TenantRow;
+};
 
 type RawTarget = {
   group?: string;
@@ -88,7 +97,7 @@ export async function handleSendRequest(
   key: ApiKeyLike,
   body: Record<string, unknown>,
   ctx: { requestIp?: string; source?: string } = {},
-): Promise<SendResponse & { created: boolean }> {
+): Promise<SendResponse & { created: boolean; retryAfterSec?: number }> {
   const isAsync = body.async === true;
   const callbackUrl = str(body.callbackUrl);
   if (callbackUrl) {
@@ -153,7 +162,7 @@ export async function handleSendRequest(
     };
     // 模板优先（与旧行为一致：两者都给时以 template 为准）
     const target = raw.template ? { template: raw.template } : { group: raw.group };
-    const r = await resolveTarget(target, payload);
+    const r = await resolveTarget(target, payload, key.tenantId);
     if (!r.ok) {
       const o = r.outcome;
       return { ...err(o.status ?? 400, o.code ?? "invalid_target", o.error ?? "invalid target", at), created: false };
@@ -173,13 +182,14 @@ export async function handleSendRequest(
   const batchId = multi ? `b_${Date.now().toString(36)}${randomBytes(6).toString("hex")}` : null;
   const source = ctx.source ?? "API";
 
-  // ---- 异步：入队即返回 202 ----
-  if (isAsync) {
-    const ids: { index: number; messageId: string; method: string }[] = [];
+  // ---- 建消息记录（= 受理）。API 来源受租户限速 / 月配额约束：检查与建记录在租户锁内完成 ----
+  const createAll = async () => {
+    const out: { p: Prepared; m: Awaited<ReturnType<typeof createMessage>> }[] = [];
     for (const p of prepared) {
       const m = await createMessage({
-        mode: "ASYNC",
-        status: "queued",
+        tenantId: key.tenantId,
+        mode: isAsync ? "ASYNC" : "SYNC",
+        status: isAsync ? "queued" : "sending",
         source,
         apiKeyId: key.id,
         method: p.rt.method,
@@ -189,26 +199,49 @@ export async function handleSendRequest(
         content: p.rt.payload.content,
         batchId,
         targetIndex: multi ? p.index : null,
-        maxAttempts: dispatchConfig.asyncMaxAttempts,
-        nextAttemptAt: new Date(),
         callbackUrl: callbackUrl ?? null,
-        queued: {
-          target: p.raw.template ? { template: p.raw.template } : { group: p.raw.group },
-          payload: {
-            to: p.raw.to,
-            subject: p.raw.subject,
-            content: p.raw.content ?? "",
-            variables: p.raw.variables ?? {},
-            templateCode: p.raw.templateCode,
-          },
-          requestIp: ctx.requestIp,
-        },
+        ...(isAsync
+          ? {
+              maxAttempts: dispatchConfig.asyncMaxAttempts,
+              nextAttemptAt: new Date(),
+              queued: {
+                target: p.raw.template ? { template: p.raw.template } : { group: p.raw.group },
+                payload: {
+                  to: p.raw.to,
+                  subject: p.raw.subject,
+                  content: p.raw.content ?? "",
+                  variables: p.raw.variables ?? {},
+                  templateCode: p.raw.templateCode,
+                },
+                requestIp: ctx.requestIp,
+              },
+            }
+          : {}),
       });
-      ids.push({ index: p.index, messageId: m.id, method: p.rt.method });
+      out.push({ p, m });
     }
+    return out;
+  };
+  let created: Awaited<ReturnType<typeof createAll>>;
+  if (key.tenant && source === "API") {
+    const r = await reserveTenantSends(key.tenant, prepared.length, createAll);
+    if (!r.ok) {
+      return {
+        ...err(r.error.status, r.error.code, r.error.error, { retryAfter: r.error.retryAfterSec }),
+        created: false,
+        retryAfterSec: r.error.retryAfterSec,
+      };
+    }
+    created = r.value;
+  } else {
+    created = await createAll();
+  }
+
+  // ---- 异步：入队即返回 202 ----
+  if (isAsync) {
     import("./queue").then((q) => q.wakeWorker()).catch(() => {});
     if (!multi) {
-      return { status: 202, created: true, body: { success: true, messageId: ids[0].messageId, status: "queued" } };
+      return { status: 202, created: true, body: { success: true, messageId: created[0].m.id, status: "queued" } };
     }
     return {
       status: 202,
@@ -217,7 +250,13 @@ export async function handleSendRequest(
         success: true,
         batchId,
         status: "queued",
-        results: ids.map((x) => ({ index: x.index, success: true, messageId: x.messageId, method: x.method, status: "queued" })),
+        results: created.map((x) => ({
+          index: x.p.index,
+          success: true,
+          messageId: x.m.id,
+          method: x.p.rt.method,
+          status: "queued",
+        })),
       },
     };
   }
@@ -225,21 +264,7 @@ export async function handleSendRequest(
   // ---- 同步：共享一个整体截止时间，多目标并行 ----
   const deadlineAt = Date.now() + dispatchConfig.syncDeadlineMs;
   const outcomes = await Promise.all(
-    prepared.map(async (p) => {
-      const m = await createMessage({
-        mode: "SYNC",
-        status: "sending",
-        source,
-        apiKeyId: key.id,
-        method: p.rt.method,
-        groupCode: p.rt.groupCode,
-        templateCode: p.rt.templateCode ?? null,
-        to: p.rt.payload.to,
-        content: p.rt.payload.content,
-        batchId,
-        targetIndex: multi ? p.index : null,
-        callbackUrl: callbackUrl ?? null,
-      });
+    created.map(async ({ p, m }) => {
       const o = await dispatchResolved(p.rt, {
         source,
         apiKeyId: key.id,
@@ -247,7 +272,7 @@ export async function handleSendRequest(
         deadlineAt,
       });
       o.messageId = m.id;
-      await finalizeMessage(m.id, o, { round: 1, final: true }).catch(() => {});
+      await finalizeMessage(m, o, { round: 1, final: true }).catch(() => {});
       return { index: p.index, o };
     }),
   );

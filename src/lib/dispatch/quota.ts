@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
 import { resolveConfig } from "@/lib/comm/credentials";
 import { aliyunRpcRequest } from "./providers/aliyun-sms";
 import { tencentSmsRequest } from "./providers/tencent-sms";
@@ -10,6 +11,7 @@ import type { ChannelConfig } from "./types";
 //  - 发送时：快照显示「已用尽 / 已暂停」且仍新鲜 → 该渠道像本地限速一样被跳过（尝试记录里写明原因）
 //  - 额度低于阈值 → 发 channel.quota_low 告警回调 + 后台提示
 // 只实现能从官方文档确认的接口；其余服务商标为「上游未提供」，不猜。
+// 租户：快照带渠道的 tenantId；后台定时同步跨租户遍历渠道（tenant: global），每个渠道按其租户读写。
 
 export type QuotaStatus = "ok" | "low" | "exhausted" | "paused" | "error" | "unsupported" | "unknown";
 
@@ -196,20 +198,27 @@ function scrub(msg: string): string {
   return msg.replace(/access_token=[^&\s]+/gi, "access_token=***").slice(0, 500);
 }
 
-/** 同步一个渠道的上游额度快照，必要时发低额度告警 */
-export async function syncChannelQuota(channelId: string) {
-  const ch = await prisma.channel.findUnique({ where: { id: channelId }, include: { group: true } });
+/**
+ * 同步一个渠道的上游额度快照，必要时发低额度告警。
+ * 传 tenantId 时只在该租户内定位渠道（后台 / 租户 API 手动刷新用）；不传 = 后台 worker 跨租户同步。
+ */
+export async function syncChannelQuota(channelId: string, tenantId?: string) {
+  const ch = tenantId
+    ? await tenantDb(tenantId).channel.findUnique({ where: { id: channelId }, include: { group: true } })
+    : // tenant: global —— 后台同步按渠道 id 定位，随后一切读写都按渠道自身的租户
+      await prisma.channel.findUnique({ where: { id: channelId }, include: { group: true } });
   if (!ch) return null;
+  const db = tenantDb(ch.tenantId);
   const fetcher = QUOTA_FETCHERS[ch.provider];
   const now = new Date();
   if (!fetcher) {
-    return prisma.channelQuota.upsert({
+    return db.channelQuota.upsert({
       where: { channelId },
       create: { channelId, supported: false, status: "unsupported", fetchedAt: now },
       update: { supported: false, status: "unsupported", error: null, fetchedAt: now },
     });
   }
-  const prev = await prisma.channelQuota.findUnique({ where: { channelId } });
+  const prev = await db.channelQuota.findUnique({ where: { channelId } });
   let data: {
     supported: boolean;
     status: QuotaStatus;
@@ -254,7 +263,7 @@ export async function syncChannelQuota(channelId: string) {
     ALERT_STATUSES.has(data.status) &&
     (!prev?.lowNotifiedAt || (prev.status !== data.status && BLOCKING.has(data.status)));
   const recovered = data.status === "ok";
-  const row = await prisma.channelQuota.upsert({
+  const row = await db.channelQuota.upsert({
     where: { channelId },
     create: { channelId, ...data, fetchedAt: now, lowNotifiedAt: shouldAlert ? now : null },
     update: {
@@ -268,7 +277,7 @@ export async function syncChannelQuota(channelId: string) {
 }
 
 async function emitQuotaAlert(
-  ch: { id: string; name: string; provider: string; group: { code: string; method: string } },
+  ch: { id: string; tenantId: string; name: string; provider: string; group: { code: string; method: string } },
   q: { status: string; limitValue: number | null; used: number | null; remaining: number | null; unit: string | null; label: string | null; fetchedAt: Date },
 ) {
   console.warn(`[quota] 渠道「${ch.name}」上游额度 ${q.status}：剩余 ${q.remaining ?? "?"}${q.unit ?? ""}`);
@@ -276,6 +285,7 @@ async function emitQuotaAlert(
   if (!url) return;
   const payload = {
     event: "channel.quota_low",
+    tenantId: ch.tenantId,
     channelId: ch.id,
     channel: ch.name,
     provider: ch.provider,
@@ -290,7 +300,10 @@ async function emitQuotaAlert(
     fetchedAt: q.fetchedAt.toISOString(),
     occurredAt: new Date().toISOString(),
   };
-  await prisma.webhookDelivery.create({ data: { url, event: "channel.quota_low", payload: JSON.stringify(payload) } });
+  // 运营告警地址是实例级配置（QUOTA_ALERT_WEBHOOK_URL），记录归属到渠道所在租户
+  await tenantDb(ch.tenantId).webhookDelivery.create({
+    data: { url, event: "channel.quota_low", payload: JSON.stringify(payload) },
+  });
   import("./queue").then((m) => m.wakeWorker()).catch(() => {});
 }
 
@@ -299,6 +312,7 @@ export async function syncDueQuotas(now = Date.now()): Promise<number> {
   const interval = quotaConfig.syncIntervalMs;
   if (!interval) return 0;
   const providers = Object.keys(QUOTA_FETCHERS);
+  // tenant: global —— 后台跨租户找到期渠道；syncChannelQuota 按每个渠道自身租户读写
   const chans = await prisma.channel.findMany({ where: { enabled: true, provider: { in: providers } }, select: { id: true } });
   if (chans.length === 0) return 0;
   const snaps = await prisma.channelQuota.findMany({ where: { channelId: { in: chans.map((c) => c.id) } } });
@@ -317,6 +331,7 @@ export async function syncDueQuotas(now = Date.now()): Promise<number> {
 export async function blockedByQuota(channelIds: string[], now = Date.now()): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (channelIds.length === 0) return out;
+  // tenant: global —— 只按调用方给的渠道 id（已在本租户分组内查出）查快照
   const rows = await prisma.channelQuota.findMany({
     where: { channelId: { in: channelIds }, status: { in: [...BLOCKING] } },
   });

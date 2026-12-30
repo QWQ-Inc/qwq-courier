@@ -37,7 +37,7 @@ describe("调度策略", () => {
         { provider: mk("second", true), priority: 20 },
       ],
     });
-    const r = await resolveTarget({ group: group.code }, { content: "x" });
+    const r = await resolveTarget({ group: group.code }, { content: "x" }, "default");
     if (!r.ok) throw new Error();
     const o = await dispatchResolved(r.target);
     expect(o.ok).toBe(true);
@@ -56,7 +56,7 @@ describe("调度策略", () => {
     const usage = await recentChannelUsage(channels.map((c) => c.id));
     expect(usage.get(channels[0].id)).toBe(2);
     expect(usage.get(channels[1].id)).toBe(1);
-    const ordered = await selectChannelsForGroup(group.id);
+    const ordered = await selectChannelsForGroup(group.id, "default");
     expect(ordered!.map((c) => c.id)).toEqual([channels[1].id, channels[0].id]);
   });
 });
@@ -73,7 +73,7 @@ describe("并发正确性", () => {
   it("分组内全部渠道限速满 → 503 channels_rate_limited", async () => {
     const p = fakeProvider(async () => ({ ok: true }));
     const { group } = await makeGroup({ channels: [{ provider: p, rateLimitPerMin: 2 }] });
-    const r = await resolveTarget({ group: group.code }, { content: "x" });
+    const r = await resolveTarget({ group: group.code }, { content: "x" }, "default");
     if (!r.ok) throw new Error();
     const outs = await Promise.all(Array.from({ length: 5 }, () => dispatchResolved(r.target)));
     expect(outs.filter((o) => o.ok)).toHaveLength(2);

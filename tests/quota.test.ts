@@ -87,7 +87,7 @@ describe("上游额度同步（模拟服务商响应）", () => {
 
     // 让第一个渠道的 provider 换成假的，证明它是被额度快照跳过而不是发送失败
     await prisma.channel.update({ where: { id: channels[0].id }, data: { provider: wx } });
-    const r = await resolveTarget({ group: group.code }, { content: "x" });
+    const r = await resolveTarget({ group: group.code }, { content: "x" }, "default");
     if (!r.ok) throw new Error();
     const o = await dispatchResolved(r.target);
     expect(o.ok).toBe(true);
@@ -102,7 +102,7 @@ describe("上游额度同步（模拟服务商响应）", () => {
     await prisma.channelQuota.create({ data: { channelId: channels[0].id, supported: true, status: "exhausted", remaining: 0 } });
     expect((await blockedByQuota([channels[0].id])).size).toBe(1);
     expect((await blockedByQuota([channels[0].id], Date.now() + quotaConfig.staleMs + 1000)).size).toBe(0);
-    const r = await resolveTarget({ group: group.code }, { content: "x" });
+    const r = await resolveTarget({ group: group.code }, { content: "x" }, "default");
     if (!r.ok) throw new Error();
     const o = await dispatchResolved(r.target);
     expect(o.status).toBe(503);

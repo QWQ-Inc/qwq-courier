@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   }
   if (!channelId) return NextResponse.json({ error: "缺少 channelId" }, { status: 400 });
 
-  const r = await issueVoiceGrant(channelId, { userId: user.id, displayName: user.displayName ?? user.username });
+  const r = await issueVoiceGrant(user.activeTenantId, channelId, { userId: user.id, displayName: user.displayName ?? user.username });
   if (!r.ok || !r.grant) {
     return NextResponse.json({ error: r.error }, { status: r.httpStatus ?? 500 });
   }

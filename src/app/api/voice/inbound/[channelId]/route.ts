@@ -15,6 +15,7 @@ async function handle(req: Request, { params }: Ctx) {
   const { channelId } = await params;
   const rawBody = await req.text();
 
+  // tenant: global —— 入站 webhook 按渠道 id 定位（渠道 id 为随机 cuid、且需驱动验签），租户取自渠道本身
   const channel = await prisma.channel.findUnique({ where: { id: channelId } });
   if (!channel || !channel.enabled) {
     return NextResponse.json({ success: false, error: "channel not found" }, { status: 404 });
@@ -37,7 +38,7 @@ async function handle(req: Request, { params }: Ctx) {
     return NextResponse.json({ success: true, ignored: true });
   }
 
-  const callId = await recordVoiceInbound({ id: channel.id, provider: channel.provider }, event);
+  const callId = await recordVoiceInbound({ id: channel.id, provider: channel.provider, tenantId: channel.tenantId }, event);
   return NextResponse.json({ success: true, callId });
 }
 

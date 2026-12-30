@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
-import { authenticateApiKey } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyDb } from "@/lib/api-auth";
 import { MESSAGE_STATUSES, serializeMessage } from "@/lib/dispatch/messages";
 
 // 列出本密钥发出的消息（按创建时间倒序，游标分页）。
+// 租户：经 keyDb 只在密钥所属租户内查询（再按 apiKeyId 收窄到本密钥）。
 // 过滤：status / method / group / template / batchId / since / until（ISO 时间）；limit ≤ 100；cursor = 上一页最后一条 id。
 export async function GET(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const q = new URL(req.url).searchParams;
 
   const status = q.get("status") ?? undefined;
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   const limit = Math.min(100, Math.max(1, Number(q.get("limit")) || 20));
   const cursor = q.get("cursor") || undefined;
 
-  const rows = await prisma.message.findMany({
+  const rows = await keyDb(auth.key).message.findMany({
     where: {
       apiKeyId: auth.key.id,
       ...(status ? { status } : {}),

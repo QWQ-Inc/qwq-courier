@@ -1,18 +1,17 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
-import { authenticateApiKey, keyAllowsMethod } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyAllowsMethod, keyDb } from "@/lib/api-auth";
 
 // 模板查询接口：调用方可据此拿到模板列表 / 单个模板需要哪些变量
 //   GET /api/v1/templates            列出全部可用模板
 //   GET /api/v1/templates?code=xxx   查单个模板
 export async function GET(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const key = auth.key;
 
   const code = new URL(req.url).searchParams.get("code");
 
-  const rows = await prisma.template.findMany({
+  const rows = await keyDb(key).template.findMany({
     where: { enabled: true, ...(code ? { code } : {}) },
     orderBy: { createdAt: "desc" },
   });

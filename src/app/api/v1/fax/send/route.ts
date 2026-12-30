@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
-import { authenticateApiKey, keyAllowsMethod, getClientIp } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
 import { sendFax } from "@/lib/comm/fax";
 import type { FaxDocument } from "@/lib/comm/types";
 
@@ -9,7 +8,7 @@ import type { FaxDocument } from "@/lib/comm/types";
 //  - multipart/form-data：file(文档) + group|channel + to + from?
 export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const key = auth.key;
   if (!keyAllowsMethod(key, "FAX")) {
     return NextResponse.json({ success: false, error: "密钥无 FAX 权限 / key not allowed for FAX" }, { status: 403 });
@@ -58,9 +57,9 @@ export async function POST(req: Request) {
   if (!to) return NextResponse.json({ success: false, error: "缺少接收号码 to / missing recipient" }, { status: 400 });
   if (!document) return NextResponse.json({ success: false, error: "缺少传真文档 / missing document" }, { status: 400 });
 
-  await prisma.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+  await keyDb(key).apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
 
-  const r = await sendFax({ group, channelId, to, from, document, apiKeyId: key.id, requestIp: ip });
+  const r = await sendFax({ tenantId: key.tenantId, group, channelId, to, from, document, apiKeyId: key.id, requestIp: ip });
   if (!r.ok) {
     return NextResponse.json({ success: false, error: r.error, detail: r.info }, { status: r.httpStatus ?? 502 });
   }

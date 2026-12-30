@@ -1,5 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
+import type { TenantRow } from "@/lib/tenancy/tenants";
 import { methodOfProvider } from "@/lib/constants";
 import { resolveConfig } from "@/lib/comm/credentials";
 import { runSender } from "./senders";
@@ -12,6 +14,8 @@ import { createMessage, finalizeMessage } from "./messages";
 type ChannelLike = { id: string; provider: string; config: string };
 
 export type DispatchCtx = {
+  /** 所属租户（必填）：分组/模板按「租户 + 编号」定位，渠道/计数/日志/消息都记到该租户 */
+  tenantId: string;
   source?: string;
   groupCode?: string;
   templateCode?: string;
@@ -44,6 +48,7 @@ export type AttemptRecord = {
  *  group_disabled / template_disabled / no_available_channels → 409
  *  message_rejected（永久失败，换渠道无用）→ 422
  *  all_channels_failed / channels_rate_limited / channels_quota_exhausted / deadline_exceeded（临时）→ 503
+ *  tenant_rate_limited（租户每分钟限速）/ quota_exceeded（租户本月发送额度）→ 429
  */
 export type DispatchErrorCode =
   | "group_not_found"
@@ -55,7 +60,9 @@ export type DispatchErrorCode =
   | "all_channels_failed"
   | "channels_rate_limited"
   | "channels_quota_exhausted"
-  | "deadline_exceeded";
+  | "deadline_exceeded"
+  | "tenant_rate_limited"
+  | "quota_exceeded";
 
 export type DispatchOutcome = {
   ok: boolean;
@@ -74,6 +81,8 @@ export type DispatchOutcome = {
   attempts: AttemptRecord[];
   /** 消息记录 id（经 dispatchBy* 发送时会自动建记录） */
   messageId?: string;
+  /** 429（租户限速 / 月配额）时建议的重试等待秒数 */
+  retryAfterSec?: number;
 };
 
 type ChannelRow = Awaited<ReturnType<typeof prisma.channel.findMany>>[number];
@@ -94,7 +103,7 @@ function sleepResult(ms: number): { promise: Promise<SendResult>; cancel: () => 
 export async function sendViaChannel(
   channel: ChannelLike,
   payload: DispatchPayload,
-  ctx: DispatchCtx = {},
+  ctx: DispatchCtx,
   opts: { timeoutMs?: number } = {},
 ): Promise<SendResult & { channelId: string; latencyMs: number }> {
   // 解密渠道凭证（机密字段以 enc:v1: 存储；历史明文原样返回）
@@ -121,17 +130,19 @@ export async function sendViaChannel(
   const latencyMs = Date.now() - started;
   const method = methodOfProvider(channel.provider) ?? "WEBHOOK";
 
-  await prisma.channel
+  const db = tenantDb(ctx.tenantId);
+  await db.channel
     .update({
       where: { id: channel.id },
       data: { usageCount: { increment: 1 }, lastUsedAt: new Date() },
     })
     .catch(() => {});
-  await bumpChannelUsage(channel.id).catch(() => {});
+  await bumpChannelUsage(channel.id, Date.now(), ctx.tenantId).catch(() => {});
 
-  await prisma.callLog
+  await db.callLog
     .create({
       data: {
+        tenantId: ctx.tenantId,
         method,
         channelId: channel.id,
         groupCode: ctx.groupCode ?? null,
@@ -185,20 +196,22 @@ export function orderChannels<T extends { id: string; weight: number; priority: 
 }
 
 /** 按分组策略给出「尝试顺序」的可用渠道列表（用于容灾：失败自动换下一个） */
-export async function selectChannelsForGroup(groupId: string): Promise<ChannelRow[] | null> {
-  const group = await prisma.channelGroup.findUnique({
+export async function selectChannelsForGroup(groupId: string, tenantId: string): Promise<ChannelRow[] | null> {
+  // 分组按「租户 + id」定位：别的租户的分组 id 在这里查不到
+  const group = await tenantDb(tenantId).channelGroup.findUnique({
     where: { id: groupId },
     include: { channels: { where: { enabled: true }, orderBy: { createdAt: "asc" } } },
   });
   if (!group || group.channels.length === 0) return null;
   const chans = group.channels;
   if (group.strategy === "LEAST_USED") {
+    // tenant: global —— 渠道 id 已是本租户分组下的渠道
     const usage = await recentChannelUsage(chans.map((c) => c.id)).catch(() => new Map<string, number>());
     return orderChannels("LEAST_USED", chans, { usage });
   }
   if (group.strategy === "PRIORITY") return orderChannels("PRIORITY", chans);
   // 轮询：原子推进 cursor（UPDATE … RETURNING），并发请求不会拿到同一个起点
-  const cursor = await nextRoundRobinCursor(group.id).catch(() => 0);
+  const cursor = await nextRoundRobinCursor(group.id, tenantId).catch(() => 0);
   return orderChannels("ROUND_ROBIN", chans, { cursor });
 }
 
@@ -228,7 +241,7 @@ async function dispatchToGroup(
   payload: DispatchPayload,
   ctx: DispatchCtx,
 ): Promise<DispatchOutcome> {
-  const channels = await selectChannelsForGroup(group.id);
+  const channels = await selectChannelsForGroup(group.id, ctx.tenantId);
   if (!channels || channels.length === 0) {
     return {
       ok: false,
@@ -273,7 +286,7 @@ async function dispatchToGroup(
       });
       continue;
     }
-    if (!(await tryConsumeChannelRate(channel.id, channel.rateLimitPerMin).catch(() => true))) {
+    if (!(await tryConsumeChannelRate(channel.id, channel.rateLimitPerMin, Date.now(), ctx.tenantId).catch(() => true))) {
       attempts.push({
         channelId: channel.id,
         channelName: channel.name,
@@ -355,6 +368,8 @@ async function dispatchToGroup(
 
 /** 解析好的一个发送目标（已校验分组/模板存在且启用） */
 export type ResolvedTarget = {
+  /** 目标所属租户（解析时确定，执行时据此限定一切数据访问） */
+  tenantId: string;
   group: GroupRow;
   method: string;
   groupCode: string;
@@ -372,14 +387,17 @@ function refusal(code: DispatchErrorCode, status: number, error: string, method?
 export async function resolveTarget(
   target: { group?: string; template?: string },
   payload: DispatchPayload,
+  tenantId: string,
 ): Promise<ResolveResult> {
+  // 分组/模板编号在租户内唯一：一律经 tenantDb 按「租户 + 编号」定位
+  const db = tenantDb(tenantId);
   if (target.template) {
-    const tpl = await prisma.template.findUnique({ where: { code: target.template } });
+    const tpl = await db.template.findFirst({ where: { code: target.template } });
     if (!tpl) return refusal("template_not_found", 404, `模板不存在: ${target.template}`);
     if (!tpl.enabled) return refusal("template_disabled", 409, `模板已停用: ${target.template}`, tpl.method);
 
-    let group = tpl.groupId ? await prisma.channelGroup.findUnique({ where: { id: tpl.groupId } }) : null;
-    if (!group) group = await prisma.channelGroup.findFirst({ where: { method: tpl.method, enabled: true } });
+    let group = tpl.groupId ? await db.channelGroup.findFirst({ where: { id: tpl.groupId } }) : null;
+    if (!group) group = await db.channelGroup.findFirst({ where: { method: tpl.method, enabled: true } });
     if (!group) return refusal("no_available_channels", 409, `模板「${target.template}」无可用分组`, tpl.method);
     if (!group.enabled) return refusal("group_disabled", 409, `分组已停用: ${group.code}`, group.method);
 
@@ -387,6 +405,7 @@ export async function resolveTarget(
     return {
       ok: true,
       target: {
+        tenantId,
         group,
         method: group.method,
         groupCode: group.code,
@@ -401,47 +420,84 @@ export async function resolveTarget(
     };
   }
   if (target.group) {
-    const group = await prisma.channelGroup.findUnique({ where: { code: target.group } });
+    const group = await db.channelGroup.findFirst({ where: { code: target.group } });
     if (!group) return refusal("group_not_found", 404, `分组不存在: ${target.group}`);
     if (!group.enabled) return refusal("group_disabled", 409, `分组已停用: ${target.group}`, group.method);
-    return { ok: true, target: { group, method: group.method, groupCode: group.code, payload } };
+    return { ok: true, target: { tenantId, group, method: group.method, groupCode: group.code, payload } };
   }
   return refusal("group_not_found", 400, "必须提供 group（分组编号）或 template（模板编号）");
 }
 
-/** 对已解析的目标执行一轮容灾分发（不建消息记录） */
-export async function dispatchResolved(rt: ResolvedTarget, ctx: DispatchCtx = {}): Promise<DispatchOutcome> {
+/** 对已解析的目标执行一轮容灾分发（不建消息记录）。租户取自目标本身（解析时已确定）。 */
+export async function dispatchResolved(
+  rt: ResolvedTarget,
+  ctx: Omit<DispatchCtx, "tenantId"> = {},
+): Promise<DispatchOutcome> {
   return dispatchToGroup(rt.group, rt.payload, {
     ...ctx,
+    tenantId: rt.tenantId,
     groupCode: rt.groupCode,
     templateCode: rt.templateCode ?? ctx.templateCode,
   });
 }
 
+type RecordOpts = {
+  /** 传入则按该租户的月配额 / 限速受理（API 来源的兼容端点用；控制台测试不传） */
+  budgetTenant?: TenantRow;
+};
+
 /** 同步发送一个目标并建消息记录（兼容端点 / 测试服务用） */
 async function sendRecorded(
   target: { group?: string; template?: string },
   payload: DispatchPayload,
-  ctx: DispatchCtx,
+  ctx: DispatchCtx & RecordOpts,
 ): Promise<DispatchOutcome> {
-  const resolved = await resolveTarget(target, payload);
+  const resolved = await resolveTarget(target, payload, ctx.tenantId);
   if (!resolved.ok) return resolved.outcome;
   const rt = resolved.target;
-  const msg = await createMessage({
-    mode: "SYNC",
-    status: "sending",
-    source: ctx.source ?? "API",
-    apiKeyId: ctx.apiKeyId ?? null,
-    method: rt.method,
-    groupCode: rt.groupCode,
-    templateCode: rt.templateCode ?? null,
-    to: rt.payload.to,
-    content: rt.payload.content,
-  }).catch(() => null);
+  const create = () =>
+    createMessage({
+      tenantId: rt.tenantId,
+      mode: "SYNC",
+      status: "sending",
+      source: ctx.source ?? "API",
+      apiKeyId: ctx.apiKeyId ?? null,
+      method: rt.method,
+      groupCode: rt.groupCode,
+      templateCode: rt.templateCode ?? null,
+      to: rt.payload.to,
+      content: rt.payload.content,
+    });
+  let msg: Awaited<ReturnType<typeof createMessage>> | null;
+  if (ctx.budgetTenant) {
+    // 租户月配额 / 限速：在租户锁内「检查 + 建消息记录」，受理即计数（见 tenancy/tenants.ts）
+    const { reserveTenantSends } = await import("@/lib/tenancy/tenants");
+    const r = await reserveTenantSends(ctx.budgetTenant, 1, create);
+    if (!r.ok) {
+      return {
+        ok: false,
+        code: r.error.code,
+        status: r.error.status,
+        error: r.error.error,
+        retryAfterSec: r.error.retryAfterSec,
+        method: rt.method,
+        attempts: [],
+      };
+    }
+    msg = r.value;
+  } else {
+    msg = await create().catch(() => null);
+  }
   const deadlineAt = ctx.deadlineAt ?? Date.now() + dispatchConfig.syncDeadlineMs;
-  const outcome = await dispatchResolved(rt, { ...ctx, deadlineAt });
+  const outcome = await dispatchResolved(rt, {
+    source: ctx.source,
+    apiKeyId: ctx.apiKeyId,
+    requestIp: ctx.requestIp,
+    attemptTimeoutMs: ctx.attemptTimeoutMs,
+    deadlineAt,
+  });
   if (msg) {
-    await finalizeMessage(msg.id, outcome, { round: 1, final: true }).catch(() => {});
+    await finalizeMessage(msg, outcome, { round: 1, final: true }).catch(() => {});
     outcome.messageId = msg.id;
   }
   return outcome;
@@ -451,7 +507,7 @@ async function sendRecorded(
 export async function dispatchByGroupCode(
   groupCode: string,
   payload: DispatchPayload,
-  ctx: DispatchCtx = {},
+  ctx: DispatchCtx & RecordOpts,
 ): Promise<DispatchOutcome> {
   return sendRecorded({ group: groupCode }, payload, ctx);
 }
@@ -460,7 +516,7 @@ export async function dispatchByGroupCode(
 export async function dispatchByTemplateCode(
   templateCode: string,
   payload: DispatchPayload,
-  ctx: DispatchCtx = {},
+  ctx: DispatchCtx & RecordOpts,
 ): Promise<DispatchOutcome> {
   return sendRecorded({ template: templateCode }, payload, ctx);
 }

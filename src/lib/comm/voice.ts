@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
 import { selectChannelsForGroup } from "@/lib/dispatch/engine";
 import { bumpChannelUsage } from "@/lib/dispatch/counters";
 import { getDriver } from "./registry";
@@ -11,6 +11,7 @@ import type { VoiceInboundEvent, RealtimeGrant, RealtimeGrantContext } from "./t
 // 真正的 RTP/SRTP 永不过此处；这里只建/更新 VoiceCall 记录并调驱动的控制面方法。
 
 export type VoiceCallArgs = {
+  tenantId: string; // 所属租户（必填）：分组/渠道只在本租户内查找
   group?: string; // VOICE 分组编号
   channelId?: string; // 指定渠道（优先于 group）
   to: string;
@@ -36,17 +37,18 @@ export async function originateVoiceCall(args: VoiceCallArgs): Promise<VoiceCall
   const { to, from } = args;
   if (!to) return { ok: false, error: "缺少被叫号码 / missing callee", httpStatus: 400 };
 
+  const db = tenantDb(args.tenantId);
   let channels: { id: string; provider: string; config: string; name: string }[] = [];
   if (args.channelId) {
-    const ch = await prisma.channel.findUnique({ where: { id: args.channelId } });
+    const ch = await db.channel.findFirst({ where: { id: args.channelId } });
     if (!ch || !ch.enabled) return { ok: false, error: "渠道不存在或已停用 / channel not found", httpStatus: 404 };
     channels = [ch];
   } else if (args.group) {
-    const group = await prisma.channelGroup.findUnique({ where: { code: args.group } });
+    const group = await db.channelGroup.findFirst({ where: { code: args.group } });
     if (!group) return { ok: false, error: `分组不存在: ${args.group}`, httpStatus: 404 };
     if (!group.enabled) return { ok: false, error: `分组已停用: ${args.group}`, httpStatus: 400 };
     if (group.method !== "VOICE") return { ok: false, error: `分组 ${args.group} 不是语音分组`, httpStatus: 400 };
-    const ordered = await selectChannelsForGroup(group.id);
+    const ordered = await selectChannelsForGroup(group.id, args.tenantId);
     if (!ordered || ordered.length === 0) return { ok: false, error: `分组无可用渠道: ${args.group}`, httpStatus: 400 };
     channels = ordered;
   } else {
@@ -67,7 +69,7 @@ export async function originateVoiceCall(args: VoiceCallArgs): Promise<VoiceCall
       userExtension: args.userExtension ?? "api",
     });
 
-    const call = await prisma.voiceCall
+    const call = await db.voiceCall
       .create({
         data: {
           direction: "OUTBOUND",
@@ -88,10 +90,10 @@ export async function originateVoiceCall(args: VoiceCallArgs): Promise<VoiceCall
       })
       .catch(() => null);
 
-    await prisma.channel
+    await db.channel
       .update({ where: { id: ch.id }, data: { usageCount: { increment: 1 }, lastUsedAt: new Date() } })
       .catch(() => {});
-    await bumpChannelUsage(ch.id).catch(() => {}); // LEAST_USED 的近期用量
+    await bumpChannelUsage(ch.id, Date.now(), args.tenantId).catch(() => {}); // LEAST_USED 的近期用量
 
     if (r.ok) {
       return { ok: true, callId: call?.id, providerCallId: r.providerCallId, status: "RINGING", info: r.info };
@@ -104,10 +106,11 @@ export async function originateVoiceCall(args: VoiceCallArgs): Promise<VoiceCall
 
 /** 为登录用户签发软电话短时效凭证（B1：仅 iceServers）。 */
 export async function issueVoiceGrant(
+  tenantId: string,
   channelId: string,
   ctx: RealtimeGrantContext,
 ): Promise<{ ok: boolean; grant?: RealtimeGrant; error?: string; httpStatus?: number }> {
-  const ch = await prisma.channel.findUnique({ where: { id: channelId } });
+  const ch = await tenantDb(tenantId).channel.findFirst({ where: { id: channelId } });
   if (!ch || !ch.enabled) return { ok: false, error: "渠道不存在或已停用 / channel not found", httpStatus: 404 };
   const driver = getDriver(ch.provider);
   if (!driver?.issueRealtimeGrant) return { ok: false, error: "该渠道不支持软电话凭证 / not supported", httpStatus: 400 };
@@ -122,11 +125,12 @@ export async function issueVoiceGrant(
 
 /** 持久化入站事件：来电建 INBOUND CDR；状态事件回填（含录音落盘）。镜像 recordFaxInbound 两分支。 */
 export async function recordVoiceInbound(
-  channel: { id: string; provider: string },
+  channel: { id: string; provider: string; tenantId: string },
   event: VoiceInboundEvent,
 ): Promise<string | null> {
+  const db = tenantDb(channel.tenantId);
   if (event.type === "incoming") {
-    const call = await prisma.voiceCall
+    const call = await db.voiceCall
       .create({
         data: {
           direction: "INBOUND",
@@ -153,7 +157,7 @@ export async function recordVoiceInbound(
     const driver = getDriver(channel.provider);
     if (driver?.fetchVoiceMedia) {
       try {
-        const ch = await prisma.channel.findUnique({ where: { id: channel.id } });
+        const ch = await db.channel.findFirst({ where: { id: channel.id } });
         const config = ch ? resolveConfig(ch.config) : {};
         const bytes = await driver.fetchVoiceMedia(config, event.recordingRef);
         if (bytes) {
@@ -169,7 +173,8 @@ export async function recordVoiceInbound(
 
   const answered = event.status === "ANSWERED";
   const ended = event.status === "ENDED" || event.status === "FAILED" || event.status === "NO_ANSWER" || event.status === "BUSY";
-  await prisma.voiceCall
+  // 只回填本渠道所属租户的通话记录
+  await db.voiceCall
     .updateMany({
       where: { providerCallId: event.providerCallId },
       data: {

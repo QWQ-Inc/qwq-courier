@@ -18,6 +18,8 @@ import { syncDueQuotas } from "./quota";
 // 单条 UPDATE 在 Postgres 下持行锁并在提交后重新评估 WHERE，多个副本抢同一行只有一个 count=1。
 // SQLite 是单写者，同一语句天然串行（但 SQLite 本身就要求单副本部署）。
 // 崩溃恢复：worker 认领时写租约 lockedUntil；超过租约仍是 sending 的消息会被重新认领（至少一次投递）。
+// 租户：认领是跨租户的（tenant: global —— 一个 worker 服务所有租户），但每条消息都在其自身 tenantId 下执行：
+//   按「租户 + 编号」重新解析目标、只用该租户的分组/渠道、尝试/日志/回调都记到该租户。
 
 const WORKER_ID = `${process.pid}-${randomBytes(4).toString("hex")}`;
 
@@ -33,6 +35,7 @@ const state: State = (g.__qwqDispatchWorker ??= { running: false, inflight: 0, l
 
 /** 认领一条到期消息；成功返回 true */
 async function claim(m: { id: string; lockVersion: number; status: string }): Promise<boolean> {
+  // tenant: global —— 按 id + 版本号 CAS 认领
   const r = await prisma.message.updateMany({
     where: { id: m.id, lockVersion: m.lockVersion, status: m.status },
     data: {
@@ -48,6 +51,7 @@ async function claim(m: { id: string; lockVersion: number; status: string }): Pr
 /** 找出到期可处理的消息并认领（最多 limit 条） */
 export async function claimDueMessages(limit: number): Promise<string[]> {
   const now = new Date();
+  // tenant: global —— 跨租户认领到期任务
   const candidates = await prisma.message.findMany({
     where: {
       mode: "ASYNC",
@@ -68,6 +72,7 @@ export async function claimDueMessages(limit: number): Promise<string[]> {
 
 /** 处理一条已认领的异步消息：跑一轮容灾分发，决定成功 / 失败 / 排下一轮 */
 export async function processMessage(id: string, now = Date.now()): Promise<string | null> {
+  // tenant: global —— 按已认领的 id 读取，随后一切都按 m.tenantId 执行
   const m = await prisma.message.findUnique({ where: { id } });
   if (!m || m.status !== "sending" || m.lockedBy !== WORKER_ID) return null;
   const round = m.attempts + 1;
@@ -83,7 +88,7 @@ export async function processMessage(id: string, now = Date.now()): Promise<stri
       attempts: [],
     };
   } else {
-    const resolved = await resolveTarget(queued.target, queued.payload);
+    const resolved = await resolveTarget(queued.target, queued.payload, m.tenantId);
     outcome = resolved.ok
       ? await dispatchResolved(resolved.target, {
           source: m.source,
@@ -103,7 +108,7 @@ export async function processMessage(id: string, now = Date.now()): Promise<stri
   const nextAttemptAt = canRetry
     ? new Date(Date.now() + backoffMs(round, dispatchConfig.retryBaseMs, dispatchConfig.retryMaxMs))
     : undefined;
-  return finalizeMessage(m.id, outcome, { round, final: !canRetry, nextAttemptAt });
+  return finalizeMessage(m, outcome, { round, final: !canRetry, nextAttemptAt });
 }
 
 async function cleanup() {

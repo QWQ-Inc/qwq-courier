@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { tenantDb, type TenantDb } from "@/lib/tenancy/db";
 import { encryptSecret, decryptSecret } from "@/lib/hash";
 import type { DispatchOutcome, AttemptRecord } from "./engine";
 import type { DispatchPayload } from "./types";
@@ -9,6 +10,8 @@ import { dispatchConfig } from "./config";
 // 消息记录：每个发送目标一条，记录状态流转与每次渠道尝试。
 // 状态：queued → sending → sent → delivered（回执）/ failed / bounced（回执）
 // 隐私：默认只存脱敏接收方，不存正文；异步排队期间的载荷加密暂存，终态后立即清空。
+// 租户：消息 / 尝试 / 回调都带 tenantId，读写一律经 tenantDb(tenantId)；
+//       只有「过期清理」与「worker 认领」是跨租户的（tenant: global，见各处注释）。
 
 export type MessageStatus = "queued" | "sending" | "sent" | "delivered" | "failed" | "bounced";
 export const MESSAGE_STATUSES: MessageStatus[] = ["queued", "sending", "sent", "delivered", "failed", "bounced"];
@@ -37,6 +40,7 @@ export function decryptPayload(s: string | null | undefined): QueuedPayload | nu
 }
 
 export async function createMessage(args: {
+  tenantId: string;
   mode: "SYNC" | "ASYNC";
   status: MessageStatus;
   source: string;
@@ -53,7 +57,7 @@ export async function createMessage(args: {
   queued?: QueuedPayload;
   callbackUrl?: string | null;
 }) {
-  return prisma.message.create({
+  return tenantDb(args.tenantId).message.create({
     data: {
       mode: args.mode,
       status: args.status,
@@ -74,9 +78,9 @@ export async function createMessage(args: {
   });
 }
 
-async function saveAttempts(messageId: string, round: number, attempts: AttemptRecord[]) {
+async function saveAttempts(db: TenantDb, messageId: string, round: number, attempts: AttemptRecord[]) {
   if (attempts.length === 0) return;
-  await prisma.messageAttempt.createMany({
+  await db.messageAttempt.createMany({
     data: attempts.map((a) => ({
       messageId,
       round,
@@ -100,11 +104,13 @@ async function saveAttempts(messageId: string, round: number, attempts: AttemptR
  *  final=false 且失败：保持 queued 并设置下次尝试时间（异步重试）。
  */
 export async function finalizeMessage(
-  messageId: string,
+  msg: { id: string; tenantId: string },
   outcome: DispatchOutcome,
   opts: { round: number; final: boolean; nextAttemptAt?: Date },
 ) {
-  await saveAttempts(messageId, opts.round, outcome.attempts).catch(() => {});
+  const messageId = msg.id;
+  const db = tenantDb(msg.tenantId);
+  await saveAttempts(db, messageId, opts.round, outcome.attempts).catch(() => {});
   const now = new Date();
   const common = {
     attempts: opts.round,
@@ -116,7 +122,7 @@ export async function finalizeMessage(
   let status: MessageStatus;
   if (outcome.ok) {
     status = "sent";
-    await prisma.message.update({
+    await db.message.update({
       where: { id: messageId },
       data: {
         ...common,
@@ -132,7 +138,7 @@ export async function finalizeMessage(
     });
   } else if (opts.final) {
     status = "failed";
-    await prisma.message.update({
+    await db.message.update({
       where: { id: messageId },
       data: {
         ...common,
@@ -146,7 +152,7 @@ export async function finalizeMessage(
     });
   } else {
     status = "queued";
-    await prisma.message.update({
+    await db.message.update({
       where: { id: messageId },
       data: {
         ...common,
@@ -157,13 +163,14 @@ export async function finalizeMessage(
       },
     });
   }
-  if (FINAL_STATUSES.has(status)) await notifyStatus(messageId).catch(() => {});
+  if (FINAL_STATUSES.has(status)) await notifyStatus(msg.tenantId, messageId).catch(() => {});
   return status;
 }
 
 /** 消息到终态时，若调用方给了回调地址，排一条状态回调（真正投递由 worker 完成，失败重试） */
-export async function notifyStatus(messageId: string) {
-  const m = await prisma.message.findUnique({ where: { id: messageId } });
+export async function notifyStatus(tenantId: string, messageId: string) {
+  const db = tenantDb(tenantId);
+  const m = await db.message.findUnique({ where: { id: messageId } });
   if (!m || !m.callbackUrl) return;
   const event = {
     event: "message.status",
@@ -182,7 +189,7 @@ export async function notifyStatus(messageId: string) {
     attempts: m.attempts,
     occurredAt: new Date().toISOString(),
   };
-  await prisma.webhookDelivery.create({
+  await db.webhookDelivery.create({
     data: {
       messageId: m.id,
       apiKeyId: m.apiKeyId,
@@ -197,8 +204,8 @@ export async function notifyStatus(messageId: string) {
 
 type MessageWithAttempts = NonNullable<Awaited<ReturnType<typeof loadMessage>>>;
 
-export function loadMessage(id: string) {
-  return prisma.message.findUnique({
+export function loadMessage(db: TenantDb, id: string) {
+  return db.message.findUnique({
     where: { id },
     include: { attemptLog: { orderBy: { createdAt: "asc" } } },
   });
@@ -257,13 +264,16 @@ export function serializeMessage(m: Omit<MessageWithAttempts, "attemptLog"> & { 
  *  sent/sending/queued → delivered | failed | bounced；已 delivered 的不再改成失败（迟到的重复回执）。
  */
 export async function applyReceipt(args: {
+  /** 渠道所属租户（回执入口按渠道 id 定位后传入）：只在该租户的消息里匹配 */
+  tenantId: string;
   channelId: string;
   providerMessageId: string;
   status: "delivered" | "failed" | "bounced";
   code?: string;
   error?: string;
 }): Promise<boolean> {
-  const m = await prisma.message.findFirst({
+  const db = tenantDb(args.tenantId);
+  const m = await db.message.findFirst({
     where: { providerMessageId: args.providerMessageId, channelId: args.channelId },
     orderBy: { createdAt: "desc" },
   });
@@ -271,7 +281,7 @@ export async function applyReceipt(args: {
   if (m.status === "delivered" || m.status === "bounced") return true;
   // 注意：failed → delivered 允许（迟到的成功回执以回执为准）
   const now = new Date();
-  const r = await prisma.message.updateMany({
+  const r = await db.message.updateMany({
     where: { id: m.id, status: m.status },
     data: {
       status: args.status,
@@ -281,7 +291,7 @@ export async function applyReceipt(args: {
       completedAt: m.completedAt ?? now,
     },
   });
-  if (r.count > 0) await notifyStatus(m.id).catch(() => {});
+  if (r.count > 0) await notifyStatus(args.tenantId, m.id).catch(() => {});
   return true;
 }
 
@@ -290,6 +300,7 @@ export async function purgeOldMessages(now = Date.now()): Promise<number> {
   const days = dispatchConfig.retentionDays;
   if (!days) return 0;
   const before = new Date(now - days * 86_400_000);
+  // tenant: global —— 按保留期清理所有租户的旧消息
   const r = await prisma.message.deleteMany({ where: { createdAt: { lt: before } } });
   await prisma.webhookDelivery.deleteMany({ where: { createdAt: { lt: before } } }).catch(() => {});
   return r.count;
