@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   }
 
   // 兼容 JSON 与表单
-  let input: Record<string, string> = {};
+  const input: Record<string, string> = {};
   const ct = req.headers.get("content-type") || "";
   try {
     if (ct.includes("application/json")) {
