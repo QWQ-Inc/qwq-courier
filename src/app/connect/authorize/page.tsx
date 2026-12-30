@@ -83,7 +83,7 @@ export default async function ConnectAuthorizePage({
   return (
     <Shell>
       <div className="mb-5 text-center">
-        <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white">
+        <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-on-primary">
           <Link2 className="h-6 w-6" />
         </div>
         <h1 className="mt-3 text-lg font-bold text-slate-900">{t.title}</h1>

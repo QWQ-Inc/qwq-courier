@@ -37,7 +37,7 @@ export function FormRow({ cols = 2, children }: { cols?: 2 | 3; children: React.
 /** 表单内的小节标题（如「配置参数」） */
 export function FormSection({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="border-t border-slate-100 pt-4">
+    <div className="border-t border-line pt-4">
       <div className="mb-3 text-xs font-semibold tracking-wide text-slate-400 uppercase">{title}</div>
       {children && <div className="space-y-4">{children}</div>}
     </div>

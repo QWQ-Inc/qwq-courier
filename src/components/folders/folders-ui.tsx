@@ -84,7 +84,7 @@ export function NewFolderButton({
       <button
         onClick={submit}
         disabled={pending}
-        className="rounded-lg bg-indigo-600 p-2 text-white hover:bg-indigo-700 disabled:opacity-60"
+        className="rounded-lg bg-indigo-600 p-2 text-on-primary hover:bg-indigo-700 disabled:opacity-60"
       >
         <Check className="h-4 w-4" />
       </button>

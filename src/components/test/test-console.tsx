@@ -79,7 +79,7 @@ export function TestConsole({
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <form action={action} className="space-y-4 rounded-xl border border-slate-100 bg-card p-5">
+      <form action={action} className="space-y-4 rounded-xl border border-line bg-card p-5">
         <input type="hidden" name="mode" value={mode} />
 
         <Field label={t.modeLabel}>
@@ -139,7 +139,7 @@ export function TestConsole({
             </Field>
 
             {/* 模板 → JSON 助手（仅按渠道测试时需要手填 JSON）*/}
-            <div className="rounded-lg border border-slate-100 bg-page">
+            <div className="rounded-lg border border-line bg-page">
               <button
                 type="button"
                 onClick={() => setHelperOpen((v) => !v)}

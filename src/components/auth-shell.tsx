@@ -21,7 +21,7 @@ export async function AuthShell({
       </div>
       <div className="w-full max-w-md">
         <div className="mb-7 text-center">
-          <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/30">
+          <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-on-primary shadow-lg shadow-indigo-600/30">
             <Send className="h-7 w-7" />
           </div>
           <h1 className="mt-4 text-2xl font-bold text-slate-900">{title}</h1>

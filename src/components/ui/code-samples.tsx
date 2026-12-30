@@ -18,7 +18,7 @@ export function CopyButton({ text, className = "" }: { text: string; className?:
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}
-      className={`inline-flex h-7 items-center gap-1 rounded-md bg-raised px-2 text-xs font-medium text-slate-600 shadow-raised ring-1 ring-slate-200 hover:bg-slate-50 ${className}`}
+      className={`inline-flex h-7 items-center gap-1 rounded-md bg-raised px-2 text-xs font-medium text-slate-600 shadow-raised ring-1 ring-slate-300 hover:bg-slate-50 ${className}`}
     >
       {done ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
       {done ? dict.ui.copied : dict.ui.copy}
@@ -31,7 +31,7 @@ export function CodeBlock({ code, className = "" }: { code: string; className?: 
     <div className={`group relative ${className}`}>
       <pre
         translate="no"
-        className="overflow-x-auto rounded-md border border-slate-100 bg-code p-3 pr-20 font-mono text-xs leading-[18px] whitespace-pre text-slate-800"
+        className="overflow-x-auto rounded-md border border-line bg-code p-3 pr-20 font-mono text-xs leading-[18px] whitespace-pre text-slate-800"
       >
         {code}
       </pre>

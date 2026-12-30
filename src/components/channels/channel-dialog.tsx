@@ -346,7 +346,7 @@ export function ChannelDialog({
                     type="button"
                     onClick={importSelected}
                     disabled={importing || selected.size === 0}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-on-primary hover:bg-indigo-700 disabled:opacity-50"
                   >
                     {importing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
                     {importing ? c.importing : `${c.importSelected}${selected.size ? ` (${selected.size})` : ""}`}

@@ -33,7 +33,7 @@ export function VoicePhone({ groups }: { groups: { code: string; name: string }[
         <button
           type="button"
           disabled
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-on-primary opacity-50"
         >
           <Phone className="h-4 w-4" />
           {t.call}

@@ -23,16 +23,20 @@
   --accent-soft: #e8f2fd;
 
   /* 中性（StackEnigma zGray） */
-  --page: rgb(247 247 247);
+  /* 2026-12 提高对比度：页面底与卡片分得开；次要 / 弱文字 ≥ 4.5:1；
+     --line（卡片、表格、分段轨道的边界）与 --border-strong（输入框）≥ 3:1 */
+  --page: rgb(241 241 244);
   --card: #fff;
-  --surface-2: rgb(246 245 248);
-  --surface-3: rgb(240 239 242);
-  --border: rgb(236 235 238);
-  --border-main: rgb(221 220 224);
-  --border-strong: rgb(208 206 212);
+  --surface-2: rgb(244 243 247);
+  --surface-3: rgb(234 233 238);
+  --border: rgb(229 228 233);
+  --border-main: rgb(200 198 206);
+  --border-strong: rgb(128 124 136);
+  --line: rgb(136 132 144);
   --text: #000;
-  --text-muted: rgb(101 97 107);
-  --text-faint: rgb(152 149 157);
+  --text-muted: rgb(80 76 86);
+  --text-faint: rgb(104 100 110);
+  --on-primary: #fff;
 
   /* 状态 */
   --ok: #16a34a;
@@ -52,15 +56,16 @@
 
   /* 控件层（StackEnigma 消息分发的长条卡片 / 分段控件 / 代码块） */
   --raised: #fff;
-  --segmented-track: rgb(239 239 239);
-  --segmented-border: rgb(232 232 232);
+  --segmented-track: rgb(233 233 237);
+  --segmented-border: var(--line);
   --segmented-inset: inset 0 1px 2px rgb(0 0 0 / 0.07);
   --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.08);
-  --row-hover: rgb(245 244 245 / 0.6);
-  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+  --row-hover: rgb(246 245 249);
+  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.08);
+  --sh-lift: 0 4px 12px -2px rgb(0 0 0 / 0.12), 0 2px 4px -2px rgb(0 0 0 / 0.08);
   --sh-dialog: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   --overlay: rgb(0 0 0 / 0.45);
-  --code-bg: rgb(247 247 247);
+  --code-bg: rgb(244 244 247);
 
   --font: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -83,16 +88,20 @@
   --accent: #7cb7ff;
   --accent-soft: rgb(124 183 255 / 0.14);
 
-  --page: rgb(9 13 22);
-  --card: rgb(19 27 42);
-  --surface-2: rgb(26 36 54);
-  --surface-3: rgb(32 43 63);
-  --border: rgb(35 46 66);
-  --border-main: rgb(44 57 80);
-  --border-strong: rgb(58 73 99);
-  --text: rgb(226 232 240);
-  --text-muted: rgb(152 164 184);
-  --text-faint: rgb(104 118 141);
+  /* 分层：页面最深，卡片、抬起面（长条卡片 / 分段当前项）依次变亮，不再黑压黑 */
+  --page: rgb(8 11 18);
+  --card: rgb(22 29 43);
+  --surface-2: rgb(31 40 58);
+  --surface-3: rgb(40 51 73);
+  --border: rgb(44 55 77);
+  --border-main: rgb(68 82 108);
+  --border-strong: rgb(116 131 160);
+  --line: rgb(106 121 150);
+  --text: rgb(236 240 246);
+  --text-muted: rgb(184 194 211);
+  --text-faint: rgb(152 164 186);
+  /* 橙色底上的文字用深色（白字只有 2.2:1） */
+  --on-primary: rgb(28 16 4);
 
   --ok: #3fb950;
   --ok-strong: #6fe0aa;
@@ -109,27 +118,28 @@
 
   --scrollbar: rgb(44 57 80);
 
-  --raised: rgb(30 41 61);
-  --segmented-track: rgb(13 19 31);
-  --segmented-border: rgb(35 46 66);
+  --raised: rgb(33 43 63);
+  --segmented-track: rgb(12 16 25);
+  --segmented-border: var(--line);
   --segmented-inset: inset 0 1px 3px rgb(0 0 0 / 0.55);
   --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.45);
-  --row-hover: rgb(24 33 50);
-  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --row-hover: rgb(29 38 56);
+  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.5);
+  --sh-lift: 0 6px 16px -4px rgb(0 0 0 / 0.6), 0 2px 4px -2px rgb(0 0 0 / 0.5);
   --sh-dialog: 0 20px 25px -5px rgb(0 0 0 / 0.5), 0 8px 10px -6px rgb(0 0 0 / 0.5);
   --overlay: rgb(0 0 0 / 0.62);
-  --code-bg: rgb(13 19 31);
+  --code-bg: rgb(14 19 30);
 }
 
-/* 长条卡片的悬停 / 选中色（随 --accent、--raised 翻转） */
+/* 长条卡片的悬停 / 选中色：用品牌色（浅色紫 / 深色橙），随主题翻转 */
 :root,
 :root[data-theme="dark"] {
-  --pick-edge: color-mix(in srgb, var(--accent) 60%, var(--border-strong));
-  --pick-hover: color-mix(in srgb, var(--accent) 5%, var(--raised));
-  --pick-on: color-mix(in srgb, var(--accent) 8%, var(--raised));
-  --pick-on-hover: color-mix(in srgb, var(--accent) 10%, var(--raised));
-  --pick-ring: color-mix(in srgb, var(--accent) 18%, transparent);
-  --pick-ic-on: color-mix(in srgb, var(--accent) 45%, var(--border-main));
+  --pick-edge: color-mix(in srgb, var(--primary) 55%, var(--line));
+  --pick-hover: color-mix(in srgb, var(--primary) 4%, var(--raised));
+  --pick-on: color-mix(in srgb, var(--primary) 10%, var(--raised));
+  --pick-on-hover: color-mix(in srgb, var(--primary) 13%, var(--raised));
+  --pick-ring: color-mix(in srgb, var(--primary) 22%, transparent);
+  --pick-ic-on: color-mix(in srgb, var(--primary) 55%, var(--border-main));
 }
 
 /* 把 Tailwind 调色板映射到上面的 token（随主题翻转） */
@@ -195,6 +205,8 @@
   --color-card: var(--card);
   --color-page: var(--page);
   --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-seg-track: var(--segmented-track);
@@ -210,6 +222,7 @@
   --shadow-seg-inset: var(--segmented-inset);
   --shadow-seg-raised: var(--segmented-raised);
   --shadow-raised: var(--sh-sm);
+  --shadow-lift: var(--sh-lift);
   --shadow-modal: var(--sh-dialog);
 }
 

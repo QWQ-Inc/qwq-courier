@@ -4,10 +4,10 @@ export type BadgeTone = "neutral" | "ok" | "warn" | "danger" | "info" | "primary
 
 const tones: Record<BadgeTone, string> = {
   neutral: "bg-slate-100 text-slate-500",
-  ok: "bg-transparent text-slate-500 ring-1 ring-slate-200",
+  ok: "bg-transparent text-slate-500 ring-1 ring-slate-300",
   warn: "bg-amber-50 text-amber-700",
   danger: "bg-red-50 text-red-600",
-  info: "bg-transparent text-sky-600 ring-1 ring-sky-600/40",
+  info: "bg-transparent text-sky-600 ring-1 ring-sky-600",
   primary: "bg-indigo-50 text-indigo-600",
 };
 

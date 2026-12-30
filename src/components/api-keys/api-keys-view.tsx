@@ -193,7 +193,7 @@ export function ApiKeysView({
           </div>
 
           {/* 默认限速设置（设置页表单形态） */}
-          <div className="rounded-xl border border-slate-100 bg-card p-5">
+          <div className="rounded-xl border border-line bg-card p-5">
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">{t.defaultRateLimit}</h3>
@@ -229,12 +229,12 @@ export function ApiKeysView({
               {t.fullDocs}
             </a>
           </SectionHead>
-          <div className="rounded-xl border border-slate-100 bg-card p-4 sm:p-5">
+          <div className="rounded-xl border border-line bg-card p-4 sm:p-5">
             <p className="mb-4 text-[13px] leading-6 text-slate-600">{t.docsIntro}</p>
 
             <div className="mb-1.5 text-[12.5px] font-semibold text-slate-600">{t.baseUrlTitle}</div>
             <div className="mb-4 flex items-center gap-2">
-              <code className="flex-1 overflow-x-auto rounded-md border border-slate-100 bg-code px-3 py-2 font-mono text-[13px] whitespace-nowrap text-slate-800">
+              <code className="flex-1 overflow-x-auto rounded-md border border-line bg-code px-3 py-2 font-mono text-[13px] whitespace-nowrap text-slate-800">
                 POST {endpoint}
               </code>
               <CopyButton text={endpoint} />
@@ -292,7 +292,7 @@ export function ApiKeysView({
       {tab === "compat" && (
         <div>
           <SectionHead title={t.compatTitle} />
-          <div className="rounded-xl border border-slate-100 bg-card p-4 sm:p-5">
+          <div className="rounded-xl border border-line bg-card p-4 sm:p-5">
             <p className="mb-4 text-[13px] leading-6 text-slate-600">{t.compatHint}</p>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-sm">
@@ -309,7 +309,7 @@ export function ApiKeysView({
                         {row.note && <div className="text-[11px] font-normal text-slate-400">{row.note}</div>}
                       </Td>
                       <Td>
-                        <code className="block overflow-x-auto rounded-md border border-slate-100 bg-code px-3 py-1.5 font-mono text-xs whitespace-nowrap text-slate-700">
+                        <code className="block overflow-x-auto rounded-md border border-line bg-code px-3 py-1.5 font-mono text-xs whitespace-nowrap text-slate-700">
                           {row.url}
                         </code>
                       </Td>
@@ -447,7 +447,7 @@ function KeyRow({ k, defaultRateLimit }: { k: KeyDTO; defaultRateLimit: number }
           <Td colSpan={6}>
             {shown && revealState?.key && (
               <div className="flex items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-md border border-slate-100 bg-card px-3 py-1.5 font-mono text-[13px] text-slate-800">
+                <code className="flex-1 overflow-x-auto rounded-md border border-line bg-card px-3 py-1.5 font-mono text-[13px] text-slate-800">
                   {revealState.key}
                 </code>
                 <CopyButton text={revealState.key} />

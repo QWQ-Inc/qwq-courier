@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronRight, Search } from "lucide-react";
+import { Check, ChevronRight, Search } from "lucide-react";
 import { useI18n } from "../i18n-provider";
 
 // 「长条卡片」选择器（StackEnigma .np-pick）：三个一行，图标 + 标题 + 一行说明，
@@ -49,17 +49,19 @@ export function PickCard({
   onClick?: () => void;
   trailing?: "chevron" | "radio" | "none";
 }) {
+  // 选中：2px 品牌色实线描边 + 浅品牌底 + 右侧对勾；悬停：描边加深 + 轻微抬起。
+  // 选中时边框多 1px，内边距少 1px，保持尺寸不跳。
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       title={tip}
-      aria-pressed={trailing === "radio" ? selected : undefined}
-      className={`group flex min-h-[76px] w-full items-center gap-3.5 rounded-xl border px-[18px] py-4 text-left shadow-raised transition-[border-color,box-shadow,background-color] focus-visible:border-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-pick-ring disabled:cursor-not-allowed disabled:border-slate-200 disabled:shadow-none ${
+      aria-pressed={selected}
+      className={`group flex min-h-[76px] w-full items-center gap-3.5 rounded-xl text-left shadow-raised transition-[border-color,box-shadow,background-color,translate] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-pick-ring disabled:cursor-not-allowed disabled:border-slate-200 disabled:shadow-none motion-reduce:transition-none ${
         selected
-          ? "border-accent bg-pick-on shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--pick-ring)] hover:bg-pick-on-hover"
-          : "border-slate-300 bg-raised enabled:hover:border-pick-edge enabled:hover:bg-pick-hover"
+          ? "border-2 border-indigo-600 bg-pick-on px-[17px] py-[15px] hover:bg-pick-on-hover"
+          : "border border-line bg-raised px-[18px] py-4 enabled:hover:-translate-y-px enabled:hover:border-pick-edge enabled:hover:bg-pick-hover enabled:hover:shadow-lift motion-reduce:enabled:hover:translate-y-0"
       }`}
     >
       {icon && <PickIcon on={selected}>{icon}</PickIcon>}
@@ -70,19 +72,21 @@ export function PickCard({
         </span>
         {desc && <span className="truncate text-[12.5px] text-slate-500">{desc}</span>}
       </span>
-      {trailing === "chevron" && (
-        <ChevronRight className="h-4 w-4 shrink-0 text-slate-500 transition-[transform,color] group-enabled:group-hover:translate-x-[3px] group-enabled:group-hover:text-accent motion-reduce:transform-none" />
-      )}
-      {trailing === "radio" && (
+      {selected && trailing !== "none" ? (
         <span
           aria-hidden
-          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-            selected ? "border-accent" : "border-slate-300 group-enabled:group-hover:border-accent"
-          }`}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-on-primary"
         >
-          {selected && <span className="h-2 w-2 rounded-full bg-accent" />}
+          <Check className="h-3.5 w-3.5" strokeWidth={3} />
         </span>
-      )}
+      ) : trailing === "chevron" ? (
+        <ChevronRight className="h-4 w-4 shrink-0 text-slate-500 transition-[transform,color] group-enabled:group-hover:translate-x-[3px] group-enabled:group-hover:text-indigo-600 motion-reduce:transform-none" />
+      ) : trailing === "radio" ? (
+        <span
+          aria-hidden
+          className="h-5 w-5 shrink-0 rounded-full border-2 border-slate-300 group-enabled:group-hover:border-indigo-600"
+        />
+      ) : null}
     </button>
   );
 }
@@ -167,7 +171,7 @@ export function Picker({
         )}
       </div>
       {sections.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+        <p className="rounded-lg border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-400">
           {dict.ui.noMatch}
         </p>
       ) : (
@@ -212,7 +216,7 @@ export function PickedSummary({
 }) {
   const { dict } = useI18n();
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-xl border border-slate-100 bg-page px-3.5 py-3">
+    <div className="mb-4 flex items-center gap-3 rounded-xl border border-line bg-page px-3.5 py-3">
       {icon && <PickIcon>{icon}</PickIcon>}
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold text-slate-900">{name}</div>
@@ -222,7 +226,7 @@ export function PickedSummary({
         <button
           type="button"
           onClick={onChange}
-          className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-accent hover:bg-accent-soft"
+          className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
         >
           {dict.ui.change}
         </button>

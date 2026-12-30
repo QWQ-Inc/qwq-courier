@@ -65,7 +65,7 @@ export function SsoBind({
         ) : (
           <a
             href="/api/auth/sso/start?mode=bind"
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700"
           >
             <Link2 className="h-4 w-4" />
             {t.ssoBindBtn}

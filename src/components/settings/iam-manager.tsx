@@ -107,7 +107,7 @@ export function IamManager({ accounts }: { accounts: IamDTO[] }) {
         </div>
         <button
           onClick={() => setOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700"
         >
           <UserPlus className="h-4 w-4" />
           {t.addIam}
@@ -269,7 +269,7 @@ function CreateIamDialog({ onClose }: { onClose: () => void }) {
           <button
             type="submit"
             disabled={pending}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700 disabled:opacity-60"
           >
             {pending ? t.saving : t.create}
           </button>
@@ -318,7 +318,7 @@ function EditIamDialog({ account, onClose }: { account: IamDTO; onClose: () => v
           <button
             type="submit"
             disabled={pending}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-on-primary hover:bg-indigo-700 disabled:opacity-60"
           >
             {pending ? t.saving : t.save}
           </button>

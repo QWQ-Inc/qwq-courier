@@ -244,7 +244,7 @@ function GroupCard({
 
   const renderRoute = (ch: ChannelDTO) => (
     <div key={ch.id} className="flex items-center gap-2.5 bg-card px-3 py-2">
-      <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-slate-100 bg-raised text-[11.5px] text-slate-500">
+      <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-slate-200 bg-raised text-[11.5px] text-slate-500">
         {order.get(ch.id)}
       </span>
       <PickIcon size="sm">
@@ -284,13 +284,13 @@ function GroupCard({
   );
 
   const routeList = (items: ChannelDTO[]) => (
-    <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100">
+    <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-line">
       {items.map(renderRoute)}
     </div>
   );
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-card px-4 py-3.5">
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-card px-4 py-3.5">
       {/* 头部：名称 + 方式 + 状态；右侧工具栏 */}
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="flex min-w-0 items-start gap-3">
@@ -347,7 +347,7 @@ function GroupCard({
           {interpolate(c.routesTitle, { n: group.channels.length })}
         </div>
         {group.channels.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 px-3.5 py-3.5 text-[12.5px] text-slate-400">
+          <div className="rounded-lg border border-dashed border-slate-300 px-3.5 py-3.5 text-[12.5px] text-slate-400">
             {c.routesEmpty}
           </div>
         ) : useChannelFolders ? (
