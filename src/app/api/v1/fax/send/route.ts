@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
-import { authenticateApiKey, keyAllowsMethod, getClientIp } from "@/lib/api-auth";
+import { authenticateApiKey, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
 import { sendFax } from "@/lib/comm/fax";
 import type { FaxDocument } from "@/lib/comm/types";
 
@@ -58,9 +57,9 @@ export async function POST(req: Request) {
   if (!to) return NextResponse.json({ success: false, error: "缺少接收号码 to / missing recipient" }, { status: 400 });
   if (!document) return NextResponse.json({ success: false, error: "缺少传真文档 / missing document" }, { status: 400 });
 
-  await prisma.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+  await keyDb(key).apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
 
-  const r = await sendFax({ group, channelId, to, from, document, apiKeyId: key.id, requestIp: ip });
+  const r = await sendFax({ tenantId: key.tenantId, group, channelId, to, from, document, apiKeyId: key.id, requestIp: ip });
   if (!r.ok) {
     return NextResponse.json({ success: false, error: r.error, detail: r.info }, { status: r.httpStatus ?? 502 });
   }

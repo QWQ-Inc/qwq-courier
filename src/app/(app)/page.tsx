@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { requireScope } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { PageHeader } from "@/components/page-header";
@@ -45,6 +45,7 @@ function StatCard({
 }
 
 export default async function DashboardPage() {
+  const { db } = await requireScope(); // 统计只看当前租户
   const { locale, dict } = await getI18n();
   const d = dict.dashboard;
 
@@ -61,18 +62,18 @@ export default async function DashboardPage() {
     templateCount,
     keyCount,
   ] = await Promise.all([
-    prisma.callLog.count({ where: { createdAt: { gte: start } } }),
-    prisma.callLog.count({ where: { createdAt: { gte: start }, status: "SUCCESS" } }),
-    prisma.callLog.count({ where: { createdAt: { gte: start }, status: "FAILED" } }),
-    prisma.callLog.groupBy({
+    db.callLog.count({ where: { createdAt: { gte: start } } }),
+    db.callLog.count({ where: { createdAt: { gte: start }, status: "SUCCESS" } }),
+    db.callLog.count({ where: { createdAt: { gte: start }, status: "FAILED" } }),
+    db.callLog.groupBy({
       by: ["method"],
       where: { createdAt: { gte: start } },
       _count: { _all: true },
     }),
-    prisma.channel.count(),
-    prisma.channelGroup.count(),
-    prisma.template.count(),
-    prisma.apiKey.count(),
+    db.channel.count(),
+    db.channelGroup.count(),
+    db.template.count(),
+    db.apiKey.count(),
   ]);
 
   const methodStats = byMethodRaw

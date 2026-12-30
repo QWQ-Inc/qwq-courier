@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { canUseMethod, canAccessFeature } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
@@ -17,7 +16,7 @@ function str(fd: FormData, k: string) {
 }
 
 export async function testSendAction(_prev: TestResult, fd: FormData): Promise<TestResult> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).test;
   if (!canAccessFeature(user, "test")) return { error: t.errNoMethod };
 
@@ -46,15 +45,15 @@ export async function testSendAction(_prev: TestResult, fd: FormData): Promise<T
     const tplCode = str(fd, "tplCode");
     if (!tplCode) return { error: t.errPickTemplate };
 
-    const tpl = await prisma.template.findUnique({ where: { code: tplCode } });
+    const tpl = await db.template.findFirst({ where: { code: tplCode } });
     if (!tpl || !tpl.enabled) return { error: t.errPickTemplate };
     if (!canUseMethod(user, tpl.method)) return { error: t.errNoMethod };
 
-    const r = await dispatchByTemplateCode(tplCode, { to, content: "", variables }, { source: "TEST" });
+    const r = await dispatchByTemplateCode(tplCode, { to, content: "", variables }, { tenantId: user.activeTenantId, source: "TEST" });
 
     let channelName: string | undefined;
     if (r.channelId) {
-      const ch = await prisma.channel.findUnique({ where: { id: r.channelId } });
+      const ch = await db.channel.findUnique({ where: { id: r.channelId } });
       channelName = ch?.name;
     }
     revalidatePath("/");
@@ -70,7 +69,7 @@ export async function testSendAction(_prev: TestResult, fd: FormData): Promise<T
   if (!channelId) return { error: t.errPickChannel };
   if (!content && !templateCode) return { error: t.errContent };
 
-  const channel = await prisma.channel.findUnique({
+  const channel = await db.channel.findUnique({
     where: { id: channelId },
     include: { group: true },
   });
@@ -86,7 +85,7 @@ export async function testSendAction(_prev: TestResult, fd: FormData): Promise<T
       templateCode: templateCode || undefined,
       variables,
     },
-    { source: "TEST", groupCode: channel.group.code },
+    { tenantId: user.activeTenantId, source: "TEST", groupCode: channel.group.code },
   );
 
   revalidatePath("/");

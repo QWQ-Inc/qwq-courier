@@ -8,6 +8,8 @@ import { renderTemplate, type DispatchPayload, type SendResult } from "./types";
 type ChannelLike = { id: string; provider: string; config: string };
 
 type DispatchCtx = {
+  /** 所属租户（必填）：分组/模板按「租户 + 编号」定位，调用日志记到该租户 */
+  tenantId: string;
   source?: string;
   groupCode?: string;
   templateCode?: string;
@@ -28,7 +30,7 @@ export type DispatchOutcome = {
 export async function sendViaChannel(
   channel: ChannelLike,
   payload: DispatchPayload,
-  ctx: DispatchCtx = {},
+  ctx: DispatchCtx,
 ): Promise<SendResult & { channelId: string }> {
   // 解密渠道凭证（机密字段以 enc:v1: 存储；历史明文原样返回）
   const config = resolveConfig(channel.config);
@@ -54,6 +56,7 @@ export async function sendViaChannel(
   await prisma.callLog
     .create({
       data: {
+        tenantId: ctx.tenantId,
         method,
         channelId: channel.id,
         groupCode: ctx.groupCode ?? null,
@@ -164,9 +167,11 @@ async function dispatchToGroup(
 export async function dispatchByGroupCode(
   groupCode: string,
   payload: DispatchPayload,
-  ctx: DispatchCtx = {},
+  ctx: DispatchCtx,
 ): Promise<DispatchOutcome> {
-  const group = await prisma.channelGroup.findUnique({ where: { code: groupCode } });
+  const group = await prisma.channelGroup.findUnique({
+    where: { tenantId_code: { tenantId: ctx.tenantId, code: groupCode } },
+  });
   if (!group) return { ok: false, error: `分组不存在: ${groupCode}`, status: 404 };
   if (!group.enabled) return { ok: false, error: `分组已停用: ${groupCode}`, status: 400 };
   return dispatchToGroup(group, payload, ctx);
@@ -176,15 +181,21 @@ export async function dispatchByGroupCode(
 export async function dispatchByTemplateCode(
   templateCode: string,
   payload: DispatchPayload,
-  ctx: DispatchCtx = {},
+  ctx: DispatchCtx,
 ): Promise<DispatchOutcome> {
-  const tpl = await prisma.template.findUnique({ where: { code: templateCode } });
+  const tpl = await prisma.template.findUnique({
+    where: { tenantId_code: { tenantId: ctx.tenantId, code: templateCode } },
+  });
   if (!tpl || !tpl.enabled) return { ok: false, error: `模板不存在或已停用: ${templateCode}`, status: 404 };
 
   let group = tpl.groupId
-    ? await prisma.channelGroup.findUnique({ where: { id: tpl.groupId } })
+    ? await prisma.channelGroup.findFirst({ where: { id: tpl.groupId, tenantId: ctx.tenantId } })
     : null;
-  if (!group) group = await prisma.channelGroup.findFirst({ where: { method: tpl.method, enabled: true } });
+  if (!group) {
+    group = await prisma.channelGroup.findFirst({
+      where: { tenantId: ctx.tenantId, method: tpl.method, enabled: true },
+    });
+  }
   if (!group) return { ok: false, error: `模板「${templateCode}」无可用分组`, status: 400 };
   if (!group.enabled) return { ok: false, error: `分组已停用: ${group.code}`, status: 400 };
 

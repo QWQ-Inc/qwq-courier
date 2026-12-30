@@ -4,12 +4,36 @@ import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/hash";
 import { IAM_FEATURES } from "@/lib/permissions";
 import { METHOD_KEYS, type MethodKey } from "@/lib/constants";
+import { DEFAULT_TENANT_ID } from "@/lib/tenancy/shared";
 
 // IAM 子账号的核心增删改查（纯逻辑，不做鉴权——调用方负责鉴权）。
 // 平台(qwq)是账号唯一权威；qwq-sso 仅作为可选的登录绑定(预绑 ssoSubject)。
 
+/**
+ * 子账号的管理范围：
+ *  - 默认租户：沿用旧语义，只管 parentId=自己 的 IAM 子账号（零行为变化）。
+ *  - 其他租户：按租户管理 —— 该租户内的子账号（不论谁创建）都可管。
+ * roles 缺省只含 IAM；租户管理 API 可同时管理 ADMIN（租户管理员）。
+ */
+export type IamScope = { tenantId: string; parentId: string; roles?: string[] };
+
+/** 按当前用户构造管理范围（后台设置页/动作用） */
+export function iamScopeForUser(user: { id: string; activeTenantId: string }): IamScope {
+  return { tenantId: user.activeTenantId, parentId: user.id };
+}
+
+function scopeWhere(scope: IamScope) {
+  return {
+    tenantId: scope.tenantId,
+    role: { in: scope.roles ?? ["IAM"] },
+    ...(scope.tenantId === DEFAULT_TENANT_ID ? { parentId: scope.parentId } : {}),
+  };
+}
+
 export type IamView = {
   id: string;
+  tenantId: string;
+  role: string;
   username: string;
   displayName: string | null;
   email: string;
@@ -40,6 +64,8 @@ function view(u: UserRow): IamView {
   }
   return {
     id: u.id,
+    tenantId: u.tenantId,
+    role: u.role,
     username: u.username,
     displayName: u.displayName,
     email: u.email,
@@ -82,9 +108,14 @@ export type CreateIamInput = {
   features?: unknown;
   methods?: unknown;
   ssoSubject?: string; // 预绑 qwq-sso 身份标识(sub)
+  role?: string; // IAM（默认）| ADMIN（仅租户管理 API 可用，且须在 scope.roles 内）
 };
 
-export async function createIamUser(parentId: string, input: CreateIamInput): Promise<IamResult> {
+export async function createIamUser(scope: IamScope, input: CreateIamInput): Promise<IamResult> {
+  const role = input.role ?? "IAM";
+  if (!(scope.roles ?? ["IAM"]).includes(role)) {
+    return { ok: false, status: 400, error: "不支持的角色 / unsupported role" };
+  }
   const username = (input.username || "").trim();
   if (username.length < 2) return { ok: false, status: 400, error: "用户名至少 2 个字符 / username too short" };
 
@@ -117,8 +148,9 @@ export async function createIamUser(parentId: string, input: CreateIamInput): Pr
       username,
       displayName: (input.displayName || "").trim() || username,
       passwordHash: hashPassword(password),
-      role: "IAM",
-      parentId,
+      role,
+      parentId: scope.parentId,
+      tenantId: scope.tenantId,
       permissions: JSON.stringify({ features: cleanFeatures(input.features), methods: cleanMethods(input.methods) }),
       ...(ssoSubject ? { ssoProvider: "qwq-sso", ssoSubject } : {}),
     },
@@ -126,10 +158,13 @@ export async function createIamUser(parentId: string, input: CreateIamInput): Pr
   return { ok: true, user: view(u), generatedPassword };
 }
 
-/** 确认目标是该 parent 的 IAM 子账号 */
-async function ownSub(parentId: string, id: string): Promise<UserRow | null> {
-  const target = await prisma.user.findUnique({ where: { id } });
-  return target && target.parentId === parentId && target.role === "IAM" ? target : null;
+/** 确认目标在管理范围内（导出供后台动作复用） */
+export async function findSubAccount(scope: IamScope, id: string): Promise<UserRow | null> {
+  return ownSub(scope, id);
+}
+
+async function ownSub(scope: IamScope, id: string): Promise<UserRow | null> {
+  return prisma.user.findFirst({ where: { id, ...scopeWhere(scope) } });
 }
 
 export type UpdateIamPatch = {
@@ -139,17 +174,24 @@ export type UpdateIamPatch = {
   methods?: unknown;
   enabled?: boolean;
   ssoSubject?: string | null; // "" 或 null 解绑；字符串则(重新)绑定
+  role?: string; // 仅租户管理 API：IAM ⇄ ADMIN
 };
 
 export async function updateIamUser(
-  parentId: string,
+  scope: IamScope,
   id: string,
   patch: UpdateIamPatch,
 ): Promise<IamResult> {
-  const target = await ownSub(parentId, id);
+  const target = await ownSub(scope, id);
   if (!target) return { ok: false, status: 404, error: "子账号不存在 / sub-account not found" };
 
   const data: Record<string, unknown> = {};
+  if (typeof patch.role === "string" && patch.role !== target.role) {
+    if (!(scope.roles ?? ["IAM"]).includes(patch.role)) {
+      return { ok: false, status: 400, error: "不支持的角色 / unsupported role" };
+    }
+    data.role = patch.role;
+  }
   if (typeof patch.displayName === "string" && patch.displayName.trim()) {
     data.displayName = patch.displayName.trim();
   }
@@ -183,22 +225,22 @@ export async function updateIamUser(
   return { ok: true, user: view(u) };
 }
 
-export async function deleteIamUser(parentId: string, id: string): Promise<IamResult> {
-  const target = await ownSub(parentId, id);
+export async function deleteIamUser(scope: IamScope, id: string): Promise<IamResult> {
+  const target = await ownSub(scope, id);
   if (!target) return { ok: false, status: 404, error: "子账号不存在 / sub-account not found" };
   await prisma.user.delete({ where: { id } });
   return { ok: true, user: view(target) };
 }
 
-export async function getIamUser(parentId: string, id: string): Promise<IamResult> {
-  const target = await ownSub(parentId, id);
+export async function getIamUser(scope: IamScope, id: string): Promise<IamResult> {
+  const target = await ownSub(scope, id);
   if (!target) return { ok: false, status: 404, error: "子账号不存在 / sub-account not found" };
   return { ok: true, user: view(target) };
 }
 
-export async function listIamUsers(parentId: string): Promise<IamView[]> {
+export async function listIamUsers(scope: IamScope): Promise<IamView[]> {
   const rows = await prisma.user.findMany({
-    where: { parentId, role: "IAM" },
+    where: scopeWhere(scope),
     orderBy: { createdAt: "desc" },
   });
   return rows.map(view);

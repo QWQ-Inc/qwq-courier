@@ -1,15 +1,21 @@
 import { NextResponse } from "next/server";
 import { authenticateIamKey } from "@/lib/api-auth";
+import type { IamScope } from "@/lib/iam-core";
 import { createIamUser, listIamUsers } from "@/lib/iam-core";
 
 // IAM 子账号管理（外部平台用）：平台(qwq)是唯一权威，密钥须开启「可管理 IAM」。
 //   GET  /api/v1/iam           列出本密钥属主下的 IAM 子账号
 //   POST /api/v1/iam           创建子账号（可预绑 qwq-sso）
 
+// 密钥所属租户内管理：默认租户沿用「属主名下」语义，其他租户按租户管理
+function scopeOf(a: { parentId: string; tenantId: string }): IamScope {
+  return { tenantId: a.tenantId, parentId: a.parentId };
+}
+
 export async function GET(req: Request) {
   const auth = await authenticateIamKey(req);
   if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
-  const list = await listIamUsers(auth.parentId);
+  const list = await listIamUsers(scopeOf(auth));
   return NextResponse.json({ success: true, count: list.length, accounts: list });
 }
 
@@ -24,7 +30,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: "请求体不是合法 JSON / invalid JSON body" }, { status: 400 });
   }
 
-  const r = await createIamUser(auth.parentId, {
+  const r = await createIamUser(scopeOf(auth), {
     username: typeof body.username === "string" ? body.username : "",
     password: typeof body.password === "string" ? body.password : undefined,
     email: typeof body.email === "string" ? body.email : undefined,

@@ -23,7 +23,9 @@
 13. [兼容其他推送系统（Server酱 / PushPlus / Bark / 通用）](#13-兼容其他推送系统server酱--pushplus--bark--通用)
 14. [IAM 子账号管理 API（外部平台）](#14-iam-子账号管理-api外部平台)
 15. [外部平台连接（一键连接 / 发现）](#15-外部平台连接一键连接--发现)
-16. [附录 A：qwq-sso 单点登录（管理员）](#附录-aqwq-sso-单点登录管理员)
+16. [传真（Fax）收发](#16-传真fax收发)
+17. [多租户 / 源站模式（租户管理 API）](#17-多租户--源站模式租户管理-api)
+18. [附录 A：qwq-sso 单点登录（管理员）](#附录-aqwq-sso-单点登录管理员)
 
 ---
 
@@ -277,7 +279,9 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 | 403 | 密钥无该分发方式权限 | `密钥无 <METHOD> 权限` |
 | 404 | 模板不存在或已停用 | `模板不存在或已停用: <code>` |
 | 404 | 分组不存在 | `分组不存在: <code>` |
+| 403 | 密钥所属租户已暂停（多租户） | `租户已暂停 / tenant suspended` |
 | 429 | 超出测试密钥每分钟限速 | `超出测试密钥限速（每分钟 N 次）/ rate limit exceeded (N/min)` |
+| 429 | 租户月配额用尽 / 租户限速（多租户，带 `code`） | `本月发送额度已用完 …`（`code:"quota_exceeded"`）/ `超出租户限速 …`（`code:"rate_limited"`） |
 | 502 | 分组内**全部**渠道均发送失败 | 视各渠道而定，`detail` 汇总原因 |
 
 > 约定：`2xx` 且 `success:true` 才算受理成功；其余一律读取 `error` 处理。建议客户端对 **429/502** 做指数退避重试，对 **4xx（除 429）** 不重试（属配置/参数问题）。
@@ -692,7 +696,7 @@ curl -X POST https://qwq-message.zeabur.app/api/v1/iam \
 | 接口 | 返回 |
 |------|------|
 | `GET /api/v1/groups` | 当前密钥**有权限 method** 下、已启用的分组：`{code,name,method,strategy}`（不含渠道凭证） |
-| `GET /api/v1/whoami` | 当前密钥信息：`{id,name,type,scopeType,scopes,prefix,createdAt,source}` + `instance.version` |
+| `GET /api/v1/whoami` | 当前密钥信息：`{id,name,type,scopeType,scopes,prefix,createdAt,source,allowIam}` + `tenant:{id,name,externalRef,status}` + `instance.version` |
 
 ### 15.3 一键连接（OAuth 2.0 授权码 + PKCE）
 
@@ -782,6 +786,180 @@ curl -X POST https://<本实例>/api/v1/fax/send \
 | `TELNYX_FAX` | 参考适配器 | ⚠️ | ✅ | 发送按 Telnyx `/v2/faxes` 编写（需 `media_url` 可公开访问）；入站 Ed25519 验签尚未内置，默认拒绝。**接入前须对官方 API 文档逐条复核** |
 
 > 想接别的传真服务商？实现 `src/lib/comm/types.ts` 的 `CommDriver`（`sendFax`/`verifyFaxWebhook`/`parseFaxInbound`），在 `src/lib/comm/registry.ts` 注册即可。详见 `docs/comms-hub-design.md`。
+
+---
+
+## 17. 多租户 / 源站模式（租户管理 API）
+
+一个 QWQCourier 实例可以作为**上游「源站」**同时服务多个工作区（例：部署平台为每个工作区开通一个租户，
+类似 AI 网关的源站）。每个租户的**分组、渠道、模板、文件夹、API 密钥、调用日志、传真、通话、操作记录**
+彼此完全隔离；**分组/模板编号在租户内唯一**（不同租户可以都有 `alerts` 分组）。
+
+- **默认租户**（id = `default`）：实例拥有者所在租户。单租户部署时一切数据都在它里面，行为与旧版完全一致；
+  旧库升级后既有数据自动归入默认租户。
+- **实例管理员** = 默认租户里的 OWNER/ADMIN：可在后台「租户管理」查看全部租户、切换进任一租户操作、暂停/恢复；
+  也只有他们能改「系统设置」、做数据迁移。
+- **租户内账号**：租户管理员（role=`ADMIN`）可管理本租户的一切（含本租户的 IAM 子账号与密钥），
+  子账号（role=`IAM`）按勾选的功能/方式受限；二者都**只能看到本租户**。
+- **租户限制**：`methods`（允许的分发方式）、`features`（后台可见功能）、`monthlySendQuota`（月成功发送上限）、
+  `rateLimitPerMin`（租户级每分钟请求数）、`status`（`SUSPENDED` 时该租户所有密钥返回 403、账号无法登录）。
+- 业务接口（`/send`、`/templates`、`/groups`、`/whoami`、兼容端点、传真、语音、一键连接签发的密钥）一律**按密钥所属租户**
+  解析编号与过滤数据；`/whoami` 额外返回 `tenant:{id,name,externalRef,status}`。
+
+### 17.1 鉴权
+
+使用**实例级高权限密钥**：在**默认租户**里由实例管理员签发、勾选「允许管理 IAM」（`allowIam`）的密钥，
+即 §14 的 IAM 管理密钥。**租户内部签发的密钥即使开了 allowIam，也只能管本租户的 IAM，不能调用本节接口（403）。**
+
+```
+Authorization: Bearer <实例级 IAM 管理密钥>
+```
+
+路径里的 `:id` 可以是租户 id，**也可以是 URL 编码后的 `externalRef`**（如 `stackenigma%3Aws_123`），
+外部平台只需记住自己的工作区引用即可。所有响应形如 `{"success":true, ...}` / `{"success":false,"error":"..."}`。
+
+### 17.2 接口一览
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/v1/tenants[?externalRef=&status=&usage=1]` | 列出租户；`usage=1` 时每个租户附 `usage:{usedThisMonth,remaining,exhausted}`（一次拉全部工作区） |
+| POST | `/api/v1/tenants` | 创建租户（`externalRef` 重复 → 409，并在 `tenant` 字段回带已存在的租户，便于幂等） |
+| GET / PATCH / DELETE | `/api/v1/tenants/:id` | 查看 / 修改（含 `status` 暂停恢复）/ 删除（**连同全部数据**；默认租户不可删、不可暂停） |
+| GET | `/api/v1/tenants/:id/quota` | **配额与当期用量（推荐定时拉取）**，见 17.6 |
+| GET | `/api/v1/tenants/:id/usage[?from=&to=&source=]` | 用量汇总（计费），见 17.7 |
+| GET | `/api/v1/tenants/:id/logs[?from=&to=&method=&status=&source=&group=&template=&apiKeyId=&limit=&cursor=]` | 调用日志（分页） |
+| GET / POST | `/api/v1/tenants/:id/keys` | 列出（不含明文）/ 签发密钥（明文只返回一次） |
+| GET / PATCH / DELETE | `/api/v1/tenants/:id/keys/:keyId` | 查看 / 修改 / 吊销 |
+| POST | `/api/v1/tenants/:id/keys/:keyId/rotate` | 轮换（旧明文立即失效，新明文只返回一次） |
+| GET / POST | `/api/v1/tenants/:id/groups[?method=]` | 分组 |
+| GET / PATCH / DELETE | `/api/v1/tenants/:id/groups/:groupId` | `:groupId` 可为 id 或编号；删分组会连带删其渠道 |
+| GET / POST | `/api/v1/tenants/:id/channels[?group=]` | 渠道（凭证加密存储，**绝不回显明文**） |
+| GET / PATCH / DELETE | `/api/v1/tenants/:id/channels/:channelId` | |
+| GET / POST | `/api/v1/tenants/:id/templates[?method=]` | 模板 |
+| GET / PATCH / DELETE | `/api/v1/tenants/:id/templates/:templateId` | `:templateId` 可为 id 或编号 |
+| GET / POST | `/api/v1/tenants/:id/users` | 租户后台账号（`role`: `ADMIN` 租户管理员 / `IAM` 子账号；可预绑 qwq-sso） |
+| GET / PATCH / DELETE | `/api/v1/tenants/:id/users/:userId` | 字段同 §14.4，另可改 `role` |
+
+### 17.3 租户字段
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `name` | string | 必填（创建时），≤120 |
+| `externalRef` | string \| null | 外部引用，全局唯一，如 `stackenigma:<workspaceId>` |
+| `methods` | string[] | 允许的分发方式；`[]` = 不限 |
+| `features` | string[] | 租户内账号可见的后台功能（`channels`/`templates`/`fax`/`voice`/`test`/`apiKeys`/`logs`）；`[]` = 不限 |
+| `monthlySendQuota` | int \| null | 每自然月（UTC）**API 来源成功发送**条数上限；`null` = 不限。超出后 `/send` 与兼容端点返回 **429** `code:"quota_exceeded"` |
+| `rateLimitPerMin` | int \| null | 租户级每分钟请求数（所有密钥合计）；超出返回 **429** `code:"rate_limited"` |
+| `status` | `ACTIVE` \| `SUSPENDED` | 暂停后：该租户密钥一律 403 `租户已暂停 / tenant suspended`，账号无法登录 |
+| `note` | string \| null | 备注 |
+
+### 17.4 一次完整开通示例
+
+```bash
+BASE=https://<本实例>/api/v1
+ADMIN="Authorization: Bearer <实例级IAM管理密钥>"
+
+# ① 创建租户（workspace）
+curl -X POST $BASE/tenants -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"name":"Acme 工作区","externalRef":"stackenigma:ws_123","methods":["WEBHOOK","EMAIL"],"monthlySendQuota":10000}'
+# → 201 {"success":true,"tenant":{"id":"cm…","externalRef":"stackenigma:ws_123",…}}
+
+T=stackenigma%3Aws_123   # 之后都可以直接用 externalRef
+
+# ② 分组 + 渠道（机密字段加密入库；响应只给 secrets.{字段}=是否已配置）
+curl -X POST $BASE/tenants/$T/groups -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"method":"WEBHOOK","code":"alerts","name":"告警"}'
+curl -X POST $BASE/tenants/$T/channels -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"group":"alerts","provider":"WEBHOOK","name":"主 Hook","config":{"url":"https://hooks.example.com/x","secret":"s3cr3t"}}'
+# → {"channel":{…,"config":{"url":"https://hooks.example.com/x"},"secrets":{"secret":true}}}
+
+# ③ 模板（变量自动从正文 {{x}} / ${x} 解析）
+curl -X POST $BASE/tenants/$T/templates -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"code":"welcome","name":"欢迎","method":"WEBHOOK","group":"alerts","content":"你好 {{name}}"}'
+
+# ④ 签发发送密钥（明文只出现这一次）
+curl -X POST $BASE/tenants/$T/keys -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"name":"workspace send","type":"PRODUCTION","scopes":["WEBHOOK"]}'
+# → 201 {"key":{"id":"…","prefix":"qwq_live_ab12…",…},"apiKey":"qwq_live_…"}
+
+# ⑤ 工作区用自己的密钥发送（编号在租户内解析，和别的租户的同名分组互不影响）
+curl -X POST $BASE/send -H "Authorization: Bearer qwq_live_…" -H "Content-Type: application/json" \
+  -d '{"template":"welcome","variables":{"name":"Alice"}}'
+```
+
+### 17.5 各资源字段要点
+
+- **密钥** `POST …/keys`：`name`（必填）、`type`（`TEST`/`PRODUCTION`，默认 PRODUCTION）、`scopes`（分发方式数组；
+  省略时：租户限了方式则自动 = 租户方式，否则全权限 FULL；给了则与租户方式取交集）、`allowedIps`、`rateLimitPerMin`（仅 TEST）、
+  `allowIam`（允许该密钥用 §14 管理**本租户**子账号）、`source`（来源标注）。`PATCH` 可改以上任一项与 `enabled`。
+- **分组**：`method`（须在租户允许范围内）、`code`（`[A-Za-z0-9_.:-]`，≤64，租户内唯一，冲突 409）、`name`、`strategy`（`ROUND_ROBIN`/`LEAST_USED`）、`enabled`。
+- **渠道**：`group`（分组编号或 id）、`provider`（须属于分组方式）、`name`、`config`（字段同后台表单，必填项缺失 400）、`weight`、`rateLimitPerMin`、`enabled`。
+  `PATCH config` 为**合并更新**：传了的键覆盖、传 `""`/`null` 清除、没传的（含机密）保留。
+- **模板**：`code`、`name`、`method`、`group`（可选；须与方式一致）、`content`、`subject`、`signName`、`providerTemplateId`、`enabled`。
+- **账号**：同 §14.3，另有 `role`（`ADMIN`/`IAM`，默认 IAM）。**默认租户只允许 `IAM`**——默认租户的 ADMIN 即实例管理员，不能经 API 铸造。
+  用户名/邮箱全局唯一（登录不区分租户），建议加工作区前缀。
+
+### 17.6 配额与当期用量 `GET /api/v1/tenants/:id/quota`
+
+为外部平台「拉取配额/状态并展示、预警」设计：一次请求拿到**限制 + 本期已用/剩余 + 按方式拆分 + 暂停状态 + 上游配额**。
+
+```json
+{
+  "success": true,
+  "quota": {
+    "tenantId": "cm…",
+    "status": "ACTIVE",
+    "suspended": false,
+    "period": { "start": "2026-12-01T00:00:00.000Z", "end": "2027-01-01T00:00:00.000Z" },
+    "limits": { "monthlySendQuota": 10000, "rateLimitPerMin": 600, "methods": ["WEBHOOK","EMAIL"], "features": null },
+    "sends": {
+      "used": 8123, "remaining": 1877, "exhausted": false, "usedPct": 81.2,
+      "byMethod": { "WEBHOOK": { "success": 8000, "failed": 12, "other": 0 }, "EMAIL": { "success": 123, "failed": 0, "other": 0 } }
+    },
+    "rate": { "lastMinute": 37, "limit": 600 },
+    "channels": {
+      "total": 3, "enabled": 3,
+      "upstreamQuota": [
+        { "channelId": "…", "name": "阿里云短信", "provider": "ALIYUN", "groupCode": "sms", "enabled": true, "…上游配额快照字段…": "…" }
+      ]
+    }
+  }
+}
+```
+
+- `period` 为当前自然月（UTC）；`used` 只计 **API 来源、成功** 的发送（失败与后台测试不计），与配额拦截口径一致。
+- `methods`/`features` 为 `null` 表示不限。`remaining`/`usedPct` 在未设配额时为 `null`。
+- `channels.upstreamQuota`：**上游服务商自身的配额/余额快照**（渠道侧记录了这类数据时才有条目，没有时为空数组）。
+  字段原样透出渠道上名称含 `quota` 的快照字段，便于源站把上游额度情况一起拉下来展示。
+- 批量拉取全部工作区：`GET /api/v1/tenants?usage=1`（每个租户附 `usage:{usedThisMonth,remaining,exhausted}`）。
+
+### 17.7 用量汇总 `GET /api/v1/tenants/:id/usage`
+
+区间默认**本月（UTC）至今**，最长 93 天；`source` 可选 `API`/`TEST`。返回：
+
+- `messages.total/success`、`messages.byMethodStatus[{method,status,count}]`、`messages.daily[{date,method,status,count}]`
+  （每条调用日志 = 一次渠道尝试；容灾换渠道时一次请求可能产生多条 `FAILED` + 一条 `SUCCESS`，计费建议按 `SUCCESS`）
+- `fax[{direction,status,count}]`、`voice.calls[…]` 与 `voice.totalDurationSec`
+- `quota`（兼容字段）与 `current`（同 17.6 的完整内容）
+
+### 17.8 调用日志 `GET /api/v1/tenants/:id/logs`
+
+按时间倒序，`limit` ≤ 500（默认 100）；返回 `nextCursor`，下一页带 `cursor=<nextCursor>`。
+每条：`id, createdAt, method, status, source, groupCode, templateCode, channelId, apiKeyId, latencyMs, errorMsg, requestIp`。
+
+### 17.9 错误码
+
+| HTTP | 场景 |
+|------|------|
+| 400 | 字段非法（方式/编号格式/配置字段/缺必填配置）；删除或暂停默认租户 |
+| 401 | 密钥缺失或无效 |
+| 403 | 密钥未开 allowIam / 不是默认租户的实例级密钥 / 属主非实例管理员；方式不在租户允许范围 |
+| 404 | 租户 / 分组 / 渠道 / 模板 / 密钥 / 账号不存在（或不属于该租户） |
+| 409 | `externalRef` / 分组编号 / 模板编号 / 用户名已存在 |
+| 429 | （业务接口）`quota_exceeded` 月配额用尽 / `rate_limited` 租户限速 |
+
+> 兼容性：§1–§16 的接口与返回格式不变；单租户部署无需任何改动。§14 的 IAM 接口现在按**密钥所属租户**管理：
+> 默认租户沿用「属主名下的子账号」语义，其他租户按租户管理（该租户内的子账号都可管）。
 
 ---
 

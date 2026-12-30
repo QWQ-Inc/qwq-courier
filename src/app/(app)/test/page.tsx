@@ -1,23 +1,22 @@
-import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
-import { requireFeature } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { allowedMethods } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { TestConsole } from "@/components/test/test-console";
 
 export default async function TestPage() {
-  const user = await requireFeature("test");
+  const { user, db } = await requireScope("test");
   const allowed = allowedMethods(user);
   const { dict } = await getI18n();
   const p = dict.pages.test;
 
   const [channels, templates] = await Promise.all([
-    prisma.channel.findMany({
+    db.channel.findMany({
       where: allowed ? { group: { method: { in: allowed } } } : undefined,
       include: { group: true },
       orderBy: { createdAt: "asc" },
     }),
-    prisma.template.findMany({
+    db.template.findMany({
       where: allowed ? { method: { in: allowed }, enabled: true } : { enabled: true },
       orderBy: { createdAt: "desc" },
     }),
