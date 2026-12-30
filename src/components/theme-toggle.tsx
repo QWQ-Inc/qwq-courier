@@ -1,20 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Sun, Moon } from "lucide-react";
 import { useI18n } from "./i18n-provider";
 
+function readDark() {
+  return document.documentElement.getAttribute("data-theme") === "dark";
+}
+
+function subscribeTheme(onChange: () => void) {
+  const obs = new MutationObserver(onChange);
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => obs.disconnect();
+}
+
 export function ThemeToggle({ className }: { className?: string }) {
   const { dict } = useI18n();
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    setDark(document.documentElement.getAttribute("data-theme") === "dark");
-  }, []);
+  // 直接订阅 <html data-theme>，服务端渲染时按浅色
+  const dark = useSyncExternalStore(subscribeTheme, readDark, () => false);
 
   function toggle() {
     const next = !dark;
-    setDark(next);
     document.documentElement.setAttribute("data-theme", next ? "dark" : "light");
     try {
       localStorage.setItem("theme", next ? "dark" : "light");

@@ -7,6 +7,11 @@ import { useI18n } from "./i18n-provider";
 
 const SHORT: Record<Locale, string> = { zh: "中", en: "EN" };
 
+/** 写语言 Cookie（放在组件外，避免在渲染函数里改全局对象） */
+function saveLocaleCookie(next: Locale) {
+  document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=${60 * 60 * 24 * 365}`;
+}
+
 export function LocaleSwitcher({ className }: { className?: string }) {
   const { locale } = useI18n();
   const router = useRouter();
@@ -14,7 +19,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
 
   function change(next: Locale) {
     if (next === locale) return;
-    document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=${60 * 60 * 24 * 365}`;
+    saveLocaleCookie(next);
     start(() => router.refresh());
   }
 
