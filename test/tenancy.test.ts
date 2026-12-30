@@ -11,6 +11,7 @@ import * as sendRoute from "@/app/api/v1/send/route";
 import * as groupsRoute from "@/app/api/v1/groups/route";
 import * as templatesRoute from "@/app/api/v1/templates/route";
 import * as whoamiRoute from "@/app/api/v1/whoami/route";
+import * as discoveryRoute from "@/app/.well-known/qwq-courier.json/route";
 import * as iamRoute from "@/app/api/v1/iam/route";
 import * as tenantsRoute from "@/app/api/v1/tenants/route";
 import * as tenantRoute from "@/app/api/v1/tenants/[id]/route";
@@ -366,4 +367,11 @@ test("默认租户：旧库数据迁移后行为不变", async () => {
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const who = await call(whoamiRoute.GET, { key: plainDefaultKey });
   assert.equal(who.json.tenant.id, DEFAULT_TENANT_ID);
+});
+
+test("发现文档声明 tenancy: isolated", async () => {
+  const r = await call(discoveryRoute.GET as never, {});
+  assert.equal(r.status, 200);
+  assert.equal(r.json.tenancy, "isolated");
+  assert.match(String(r.json.tenants.apiBase), /\/api\/v1\/tenants$/);
 });

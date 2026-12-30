@@ -685,11 +685,25 @@ curl -X POST https://qwq-message.zeabur.app/api/v1/iam \
     "tokenUrl": "https://<本实例>/api/v1/connect/token",
     "scopes": ["send", "templates:read", "groups:read"]
   },
-  "methods": ["WEBHOOK","SMS","EMAIL","WECHAT_MP","FEISHU","DINGTALK","WECOM"]
+  "methods": ["WEBHOOK","SMS","EMAIL","WECHAT_MP","FEISHU","DINGTALK","WECOM"],
+  "tenancy": "isolated",
+  "tenants": { "apiBase": "https://<本实例>/api/v1/tenants", "auth": "bearer:allowIam-instance-key" }
 }
 ```
 
 不返回任何分组/模板/用户/渠道配置。`Cache-Control: max-age=300`。
+
+**多租户契约（外部平台按工作区开通用）**：
+
+- `tenancy: "isolated"` 表示本实例**已强制执行租户隔离**；**缺少该字段 = 旧版、未隔离**，外部平台不应在其上为多个工作区开通租户
+  （例：StackEnigma 只在看到 `"isolated"` 时才按工作区开通）。`tenants.apiBase` 为租户管理 API 根地址。
+- 在 `isolated` 实例上，外部平台用**一枚实例级 allowIam 密钥**即可完成全部开通，无需人工进后台（详见 [§17](#17-多租户--源站模式租户管理-api)）：
+  1. 建租户：`POST /api/v1/tenants`（`externalRef` 建议 `<平台>:<工作区id>`，重复返回 409 并回带已有租户，可幂等）；
+  2. 签发 / 吊销 / 轮换该租户的发送密钥：`POST /api/v1/tenants/:id/keys`、`DELETE …/keys/:keyId`、`POST …/keys/:keyId/rotate`；
+  3. 增删改该租户的分组 / 渠道 / 模板：`…/groups`、`…/channels`、`…/templates`；
+  4. 读该租户的调用日志、用量与配额：`…/logs`、`…/usage`、`…/quota`；
+  5. 工作区用自己的租户密钥调 `POST /api/v1/send`：`group` / `template` **只在该密钥所属租户内解析**，
+     别的租户的同名编号互不可见（不存在即 404）。`GET /api/v1/whoami` 返回 `tenant:{id,name,externalRef,status}` 可供自检。
 
 ### 15.2 只读接口（Bearer 密钥，同主接口鉴权）
 
