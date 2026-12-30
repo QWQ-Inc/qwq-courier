@@ -134,14 +134,14 @@ export function ApiKeysView({
         <div className="space-y-6">
           {/* 新密钥横幅（只显示一次） */}
           {createdKey && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+            <div className="rounded-xl bg-amber-50 p-4 shadow-soft">
               <div className="flex items-center gap-2 text-amber-700">
                 <AlertTriangle className="h-5 w-5" />
                 <span className="font-semibold">{t.newKeyTitle}</span>
               </div>
               <p className="mt-1 text-sm text-amber-700">{t.newKeyWarn}</p>
               <div className="mt-3 flex items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-md bg-card px-3 py-2 font-mono text-sm text-slate-800">
+                <code className="flex-1 overflow-x-auto rounded-md bg-field px-3 py-2 font-mono text-sm text-slate-800">
                   {createdKey}
                 </code>
                 <CopyButton text={createdKey} />
@@ -193,7 +193,7 @@ export function ApiKeysView({
           </div>
 
           {/* 默认限速设置（设置页表单形态） */}
-          <div className="rounded-xl border border-line bg-card p-5">
+          <div className="glass rounded-xl p-5">
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">{t.defaultRateLimit}</h3>
@@ -229,12 +229,12 @@ export function ApiKeysView({
               {t.fullDocs}
             </a>
           </SectionHead>
-          <div className="rounded-xl border border-line bg-card p-4 sm:p-5">
+          <div className="glass rounded-xl p-4 sm:p-5">
             <p className="mb-4 text-[13px] leading-6 text-slate-600">{t.docsIntro}</p>
 
             <div className="mb-1.5 text-[12.5px] font-semibold text-slate-600">{t.baseUrlTitle}</div>
             <div className="mb-4 flex items-center gap-2">
-              <code className="flex-1 overflow-x-auto rounded-md border border-line bg-code px-3 py-2 font-mono text-[13px] whitespace-nowrap text-slate-800">
+              <code className="flex-1 overflow-x-auto rounded-md bg-code px-3 py-2 font-mono text-[13px] whitespace-nowrap text-slate-800">
                 POST {endpoint}
               </code>
               <CopyButton text={endpoint} />
@@ -292,7 +292,7 @@ export function ApiKeysView({
       {tab === "compat" && (
         <div>
           <SectionHead title={t.compatTitle} />
-          <div className="rounded-xl border border-line bg-card p-4 sm:p-5">
+          <div className="glass rounded-xl p-4 sm:p-5">
             <p className="mb-4 text-[13px] leading-6 text-slate-600">{t.compatHint}</p>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-sm">
@@ -309,7 +309,7 @@ export function ApiKeysView({
                         {row.note && <div className="text-[11px] font-normal text-slate-400">{row.note}</div>}
                       </Td>
                       <Td>
-                        <code className="block overflow-x-auto rounded-md border border-line bg-code px-3 py-1.5 font-mono text-xs whitespace-nowrap text-slate-700">
+                        <code className="block overflow-x-auto rounded-md bg-code px-3 py-1.5 font-mono text-xs whitespace-nowrap text-slate-700">
                           {row.url}
                         </code>
                       </Td>
@@ -447,7 +447,7 @@ function KeyRow({ k, defaultRateLimit }: { k: KeyDTO; defaultRateLimit: number }
           <Td colSpan={6}>
             {shown && revealState?.key && (
               <div className="flex items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-md border border-line bg-card px-3 py-1.5 font-mono text-[13px] text-slate-800">
+                <code className="flex-1 overflow-x-auto rounded-md bg-inset px-3 py-1.5 font-mono text-[13px] text-slate-800">
                   {revealState.key}
                 </code>
                 <CopyButton text={revealState.key} />

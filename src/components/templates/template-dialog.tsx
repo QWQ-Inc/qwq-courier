@@ -168,7 +168,7 @@ export function TemplateDialog({
           </div>
 
           {/* 右：示例变量 + 预览 */}
-          <div className="min-w-0 self-start rounded-lg border border-line bg-page p-3">
+          <div className="min-w-0 self-start rounded-lg bg-inset p-3">
             <div className="mb-1 text-[12.5px] font-semibold text-slate-600">{t.sampleVars}</div>
             <p className="mb-2 text-[11.5px] leading-4 text-slate-400">{t.sampleVarsHint}</p>
             {detectedVars.length === 0 ? (
@@ -183,7 +183,7 @@ export function TemplateDialog({
                     <input
                       value={sample[v] ?? ""}
                       onChange={(e) => setSample((s) => ({ ...s, [v]: e.target.value }))}
-                      className="h-[30px] w-full rounded-md border border-slate-300 bg-card px-2 text-[13px] text-slate-900 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-300"
+                      className="h-[30px] w-full rounded-md bg-field-focus px-2 text-[13px] text-slate-900 shadow-[var(--sh-sm)] outline-none focus:ring-2 focus:ring-indigo-300"
                     />
                   </label>
                 ))}
@@ -193,7 +193,7 @@ export function TemplateDialog({
             <div className="mt-3 mb-1.5 text-[12.5px] font-semibold text-slate-600">
               {t.preview} · {dict.methods[values.method as MethodKey] ?? values.method}
             </div>
-            <div className="min-h-16 rounded-md border border-line bg-card px-3 py-2.5 text-[13px] leading-5 break-words whitespace-pre-wrap text-slate-800">
+            <div className="min-h-16 rounded-md bg-field-focus px-3 shadow-[var(--sh-sm)] py-2.5 text-[13px] leading-5 break-words whitespace-pre-wrap text-slate-800">
               {isEmail && values.subject && (
                 <div className="mb-1 font-semibold" title={t.previewSubjectNote}>
                   {values.subject}

@@ -54,12 +54,12 @@ export function Modal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:items-center">
-      <div className="fixed inset-0 bg-[var(--overlay)]" onClick={onClose} />
+      <div className="fixed inset-0 bg-[var(--overlay)] backdrop-blur-[3px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative z-10 my-8 w-full ${SIZES[size]} rounded-xl border border-line bg-card shadow-modal`}
+        className={`relative z-10 my-8 w-full ${SIZES[size]} glass-strong rounded-2xl`}
       >
         <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -96,7 +96,7 @@ export function Modal({
 /** 弹窗页脚：放在弹窗内容（通常是 form）的最后，铺满宽度、灰底、按钮右对齐 */
 export function ModalFooter({ children }: { children: React.ReactNode }) {
   return (
-    <div className="-mx-6 mt-6 -mb-6 flex items-center justify-end gap-2 rounded-b-xl border-t border-line bg-page px-6 py-3">
+    <div className="-mx-6 mt-6 -mb-6 flex items-center justify-end gap-2 rounded-b-2xl bg-inset px-6 py-3">
       {children}
     </div>
   );

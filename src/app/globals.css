@@ -2,70 +2,89 @@
 
 /*
  * 风格采用 StackEnigma 设计系统（基于 Zeabur 开源设计系统，Apache-2.0）的
- * 中性灰 / 排版 / 圆角 / 阴影 / 控件形态与深色模式；品牌色为本项目自定：
- * 浅色=紫(indigo)，深色=偏淡的蓝。
+ * 排版 / 圆角 / 控件形态与深色模式；品牌色为本项目自定：浅色=紫(indigo)，深色=橙。
  * 做法：把应用现用的 Tailwind 工具类(indigo/slate/emerald/red/amber/sky)在
  * @theme 里重映射到下列随 data-theme 翻转的 token，组件无需改动即整体换肤。
+ *
+ * 2026-12 层次感改为「柔和渐变背景 + 磨砂玻璃面板 + 柔和阴影」：
+ * 卡片、表格、分段控件、长条卡片都不画硬描边，靠填充、模糊与阴影区分层级；
+ * 文字对比度按玻璃后面实际叠出来的颜色测，次要 / 弱文字 ≥ 4.5:1。
  */
 
 :root {
-  /* 品牌：浅色保留紫色 */
+  /* 品牌：浅色紫色 */
   --primary: #4f46e5;
   --primary-hover: #4338ca;
   --primary-active: #3730a3;
-  --primary-soft: #eef2ff;
-  --primary-ring: rgb(79 70 229 / 0.22);
-  --primary-from: #6366f1;
+  --primary-soft: rgb(79 70 229 / 0.1);
+  --primary-ring: rgb(79 70 229 / 0.28);
+  --primary-from: #5a52ea;
   --primary-to: #4f46e5;
+  --on-primary: #fff;
 
   /* 蓝色强调（链接/信息） */
   --accent: #2f8fe8;
-  --accent-soft: #e8f2fd;
+  --accent-soft: rgb(47 143 232 / 0.1);
 
-  /* 中性（StackEnigma zGray） */
-  /* 2026-12 提高对比度：页面底与卡片分得开；次要 / 弱文字 ≥ 4.5:1；
-     --line（卡片、表格、分段轨道的边界）与 --border-strong（输入框）≥ 3:1 */
-  --page: rgb(241 241 244);
-  --card: #fff;
-  --surface-2: rgb(244 243 247);
-  --surface-3: rgb(234 233 238);
-  --border: rgb(229 228 233);
-  --border-main: rgb(200 198 206);
-  --border-strong: rgb(128 124 136);
-  --line: rgb(136 132 144);
-  --text: #000;
-  --text-muted: rgb(80 76 86);
-  --text-faint: rgb(104 100 110);
-  --on-primary: #fff;
+  /* 页面与玻璃面 */
+  --page: rgb(243 242 248);
+  --glow-1: rgb(129 120 255 / 0.22); /* 左上 紫 */
+  --glow-2: rgb(244 114 182 / 0.13); /* 右上 粉 */
+  --glow-3: rgb(56 189 248 / 0.13); /* 下方 蓝 */
+  --card: rgb(255 255 255 / 0.72);
+  --card-solid: #fff;
+  --glass-strong: rgb(255 255 255 / 0.88);
+  --glass-hi: rgb(255 255 255 / 0.85); /* 玻璃顶边的细高光 */
+  --raised: rgb(255 255 255 / 0.78);
+  --raised-hover: rgb(255 255 255 / 0.96);
+  --pill: rgb(255 255 255 / 0.95);
+  --inset: rgb(40 36 80 / 0.04); /* 玻璃里再凹一层（代码块、列表底） */
+  --band: rgb(79 70 229 / 0.05); /* 表头色带 */
+  --divider: rgb(40 36 80 / 0.07);
+  --field: rgb(40 36 80 / 0.06);
+  --field-focus: rgb(255 255 255 / 0.95);
+  --soft-btn: rgb(255 255 255 / 0.85);
+  --soft-btn-hover: #fff;
+
+  /* 中性（文字保持高对比；线条改为半透明，只作淡分隔） */
+  --surface-2: rgb(40 36 80 / 0.045);
+  --surface-3: rgb(40 36 80 / 0.08);
+  --border: rgb(40 36 80 / 0.07);
+  --border-main: rgb(40 36 80 / 0.11);
+  --border-strong: rgb(40 36 80 / 0.2);
+  --text: rgb(18 16 28);
+  --text-muted: rgb(80 76 92);
+  --text-faint: rgb(100 96 112);
 
   /* 状态 */
   --ok: #16a34a;
   --ok-strong: #0b7a46;
-  --ok-soft: #e3f8ee;
-  --ok-dot: #22d180;
+  --ok-soft: rgb(22 163 74 / 0.12);
+  --ok-dot: #22c27a;
   --danger: #d63b40;
-  --danger-strong: #af2f09;
-  --danger-soft: #feece7;
-  --danger-border: #f0cfca;
-  --warn: #8a5a00;
+  --danger-strong: #b0270c;
+  --danger-soft: rgb(214 59 64 / 0.1);
+  --danger-border: rgb(214 59 64 / 0.25);
+  --warn: #7f5200;
   --warn-mid: #d97706;
-  --warn-soft: #fdf4dc;
-  --warn-border: #f2dfb3;
+  --warn-soft: rgb(217 119 6 / 0.12);
+  --warn-border: rgb(217 119 6 / 0.25);
 
-  --scrollbar: rgb(208 206 212);
+  --scrollbar: rgb(40 36 80 / 0.2);
 
-  /* 控件层（StackEnigma 消息分发的长条卡片 / 分段控件 / 代码块） */
-  --raised: #fff;
-  --segmented-track: rgb(233 233 237);
-  --segmented-border: var(--line);
-  --segmented-inset: inset 0 1px 2px rgb(0 0 0 / 0.07);
-  --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.08);
-  --row-hover: rgb(246 245 249);
-  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.08);
-  --sh-lift: 0 4px 12px -2px rgb(0 0 0 / 0.12), 0 2px 4px -2px rgb(0 0 0 / 0.08);
-  --sh-dialog: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-  --overlay: rgb(0 0 0 / 0.45);
-  --code-bg: rgb(244 244 247);
+  /* 控件层（分段控件 / 代码块 / 阴影） */
+  --segmented-track: rgb(40 36 80 / 0.06);
+  --segmented-inset: inset 0 1px 2px rgb(40 36 80 / 0.06);
+  --segmented-raised: 0 1px 2px rgb(40 36 80 / 0.08), 0 2px 8px -2px rgb(40 36 80 / 0.12);
+  --row-hover: rgb(79 70 229 / 0.035);
+  --sh-sm: 0 1px 2px rgb(40 36 80 / 0.05);
+  --sh-soft: 0 1px 2px rgb(40 36 80 / 0.04), 0 10px 30px -12px rgb(40 36 80 / 0.16);
+  --sh-lift: 0 2px 4px rgb(40 36 80 / 0.05), 0 14px 32px -12px rgb(40 36 80 / 0.24);
+  --sh-dialog: 0 30px 60px -20px rgb(30 25 70 / 0.35), 0 10px 24px -12px rgb(30 25 70 / 0.18);
+  --overlay: rgb(30 26 60 / 0.28);
+  --code-bg: var(--inset);
+  --glass-blur: blur(20px) saturate(140%);
+  --noise-opacity: 0.035;
 
   --font: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -76,37 +95,51 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  /* 品牌：深色用橙色（更亮） */
+  /* 品牌：深色用橙色（橙底上的文字用深色） */
   --primary: #ff9540;
   --primary-hover: #ffa659;
   --primary-active: #ffd0a6;
-  --primary-soft: rgb(255 149 64 / 0.17);
+  --primary-soft: rgb(255 149 64 / 0.16);
   --primary-ring: rgb(255 149 64 / 0.4);
   --primary-from: #ffa052;
   --primary-to: #fb8a34;
+  --on-primary: rgb(28 16 4);
 
   --accent: #7cb7ff;
   --accent-soft: rgb(124 183 255 / 0.14);
 
-  /* 分层：页面最深，卡片、抬起面（长条卡片 / 分段当前项）依次变亮，不再黑压黑 */
-  --page: rgb(8 11 18);
-  --card: rgb(22 29 43);
-  --surface-2: rgb(31 40 58);
-  --surface-3: rgb(40 51 73);
-  --border: rgb(44 55 77);
-  --border-main: rgb(68 82 108);
-  --border-strong: rgb(116 131 160);
-  --line: rgb(106 121 150);
+  --page: rgb(13 16 26);
+  --glow-1: rgb(255 149 64 / 0.13); /* 右上 橙 */
+  --glow-2: rgb(139 92 246 / 0.16); /* 左下 紫 */
+  --glow-3: rgb(56 120 248 / 0.1);
+  --card: rgb(36 44 64 / 0.58);
+  --card-solid: rgb(27 34 50);
+  --glass-strong: rgb(30 37 55 / 0.9);
+  --glass-hi: rgb(255 255 255 / 0.07);
+  --raised: rgb(52 62 86 / 0.5);
+  --raised-hover: rgb(62 73 99 / 0.7);
+  --pill: rgb(70 82 110 / 0.9);
+  --inset: rgb(0 0 0 / 0.18);
+  --band: rgb(255 255 255 / 0.035);
+  --divider: rgb(255 255 255 / 0.06);
+  --field: rgb(255 255 255 / 0.06);
+  --field-focus: rgb(255 255 255 / 0.1);
+  --soft-btn: rgb(255 255 255 / 0.08);
+  --soft-btn-hover: rgb(255 255 255 / 0.13);
+
+  --surface-2: rgb(255 255 255 / 0.05);
+  --surface-3: rgb(255 255 255 / 0.09);
+  --border: rgb(255 255 255 / 0.07);
+  --border-main: rgb(255 255 255 / 0.11);
+  --border-strong: rgb(255 255 255 / 0.2);
   --text: rgb(236 240 246);
-  --text-muted: rgb(184 194 211);
-  --text-faint: rgb(152 164 186);
-  /* 橙色底上的文字用深色（白字只有 2.2:1） */
-  --on-primary: rgb(28 16 4);
+  --text-muted: rgb(186 196 212);
+  --text-faint: rgb(156 168 188);
 
   --ok: #3fb950;
   --ok-strong: #6fe0aa;
   --ok-soft: rgb(63 185 80 / 0.15);
-  --ok-dot: #22d180;
+  --ok-dot: #2bd98a;
   --danger: #f47759;
   --danger-strong: rgb(250 169 148);
   --danger-soft: rgb(244 119 89 / 0.14);
@@ -116,33 +149,61 @@
   --warn-soft: rgb(245 210 122 / 0.12);
   --warn-border: rgb(245 210 122 / 0.25);
 
-  --scrollbar: rgb(44 57 80);
+  --scrollbar: rgb(255 255 255 / 0.16);
 
-  --raised: rgb(33 43 63);
-  --segmented-track: rgb(12 16 25);
-  --segmented-border: var(--line);
-  --segmented-inset: inset 0 1px 3px rgb(0 0 0 / 0.55);
-  --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.45);
-  --row-hover: rgb(29 38 56);
-  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.5);
-  --sh-lift: 0 6px 16px -4px rgb(0 0 0 / 0.6), 0 2px 4px -2px rgb(0 0 0 / 0.5);
-  --sh-dialog: 0 20px 25px -5px rgb(0 0 0 / 0.5), 0 8px 10px -6px rgb(0 0 0 / 0.5);
-  --overlay: rgb(0 0 0 / 0.62);
-  --code-bg: rgb(14 19 30);
+  --segmented-track: rgb(0 0 0 / 0.22);
+  --segmented-inset: inset 0 1px 2px rgb(0 0 0 / 0.35);
+  --segmented-raised: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+  --row-hover: rgb(255 255 255 / 0.035);
+  --sh-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --sh-soft: 0 1px 2px rgb(0 0 0 / 0.25), 0 14px 34px -14px rgb(0 0 0 / 0.6);
+  --sh-lift: 0 2px 6px rgb(0 0 0 / 0.3), 0 18px 40px -14px rgb(0 0 0 / 0.75);
+  --sh-dialog: 0 30px 70px -20px rgb(0 0 0 / 0.75), 0 10px 24px -12px rgb(0 0 0 / 0.5);
+  --overlay: rgb(4 6 12 / 0.5);
+  --noise-opacity: 0.05;
 }
 
-/* 长条卡片的悬停 / 选中色：用品牌色（浅色紫 / 深色橙），随主题翻转 */
+/* 长条卡片：选中 = 品牌色柔和渐变底 + 淡光晕（不是粗边框） */
 :root,
 :root[data-theme="dark"] {
-  --pick-edge: color-mix(in srgb, var(--primary) 55%, var(--line));
-  --pick-hover: color-mix(in srgb, var(--primary) 4%, var(--raised));
-  --pick-on: color-mix(in srgb, var(--primary) 10%, var(--raised));
-  --pick-on-hover: color-mix(in srgb, var(--primary) 13%, var(--raised));
-  --pick-ring: color-mix(in srgb, var(--primary) 22%, transparent);
-  --pick-ic-on: color-mix(in srgb, var(--primary) 55%, var(--border-main));
+  --pick-hover: var(--raised-hover);
+  --pick-on: color-mix(in srgb, var(--primary) 11%, var(--card-solid));
+  --pick-on-hover: color-mix(in srgb, var(--primary) 14%, var(--card-solid));
+  --pick-on-from: color-mix(in srgb, var(--primary) 16%, var(--card-solid));
+  --pick-on-to: color-mix(in srgb, var(--primary) 5%, var(--card-solid));
+  --pick-ring: color-mix(in srgb, var(--primary) 30%, transparent);
+  --pick-ic-on: color-mix(in srgb, var(--primary) 18%, transparent);
+  --sh-glow: 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent),
+    0 12px 30px -12px color-mix(in srgb, var(--primary) 55%, transparent);
 }
 
-/* 把 Tailwind 调色板映射到上面的 token（随主题翻转） */
+/* 不支持磨砂（或用户要求减少透明）时退回实心面 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --card: rgb(255 255 255);
+    --glass-strong: rgb(255 255 255);
+    --raised: rgb(255 255 255);
+  }
+  :root[data-theme="dark"] {
+    --card: rgb(27 34 50);
+    --glass-strong: rgb(30 37 55);
+    --raised: rgb(40 49 70);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --card: rgb(255 255 255);
+    --glass-strong: rgb(255 255 255);
+    --raised: rgb(255 255 255);
+    --glass-blur: none;
+  }
+  :root[data-theme="dark"] {
+    --card: rgb(27 34 50);
+    --glass-strong: rgb(30 37 55);
+    --raised: rgb(40 49 70);
+  }
+}
+
 @theme {
   --font-sans: var(--font);
   --font-mono: var(--mono);
@@ -205,25 +266,48 @@
   --color-card: var(--card);
   --color-page: var(--page);
   --color-raised: var(--raised);
-  --color-line: var(--line);
   --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-seg-track: var(--segmented-track);
-  --color-seg-border: var(--segmented-border);
   --color-row-hover: var(--row-hover);
   --color-code: var(--code-bg);
-  --color-pick-edge: var(--pick-edge);
   --color-pick-hover: var(--pick-hover);
   --color-pick-on: var(--pick-on);
   --color-pick-on-hover: var(--pick-on-hover);
   --color-pick-ring: var(--pick-ring);
+  --color-field: var(--field);
+  --color-field-focus: var(--field-focus);
+  --color-inset: var(--inset);
+  --color-band: var(--band);
+  --color-divider: var(--divider);
+  --color-pill: var(--pill);
+  --color-soft-btn: var(--soft-btn);
+  --color-soft-btn-hover: var(--soft-btn-hover);
   --color-pick-ic-on: var(--pick-ic-on);
   --shadow-seg-inset: var(--segmented-inset);
   --shadow-seg-raised: var(--segmented-raised);
   --shadow-raised: var(--sh-sm);
   --shadow-lift: var(--sh-lift);
+  --shadow-soft: var(--sh-soft);
+  --shadow-glow: var(--sh-glow);
   --shadow-modal: var(--sh-dialog);
+}
+
+
+/* 磨砂玻璃面：半透明填充 + 背景模糊 + 顶边细高光 + 柔和阴影，不画硬描边。
+   注意：带 backdrop-filter 的元素会成为 fixed 子元素的定位容器，弹窗不要放在它里面。 */
+@utility glass {
+  background-color: var(--card);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 0 var(--glass-hi), var(--sh-soft);
+}
+@utility glass-strong {
+  background-color: var(--glass-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: inset 0 1px 0 0 var(--glass-hi), var(--sh-dialog);
 }
 
 html,
@@ -236,6 +320,32 @@ body {
   color: var(--text);
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
+}
+
+/* 柔和的环境光渐变 + 极细噪点（防色带），固定在内容后面 */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+body::before {
+  background:
+    radial-gradient(60vmax 50vmax at 0% 0%, var(--glow-1), transparent 62%),
+    radial-gradient(50vmax 40vmax at 100% 0%, var(--glow-2), transparent 60%),
+    radial-gradient(70vmax 50vmax at 70% 110%, var(--glow-3), transparent 65%);
+}
+:root[data-theme="dark"] body::before {
+  background:
+    radial-gradient(55vmax 45vmax at 100% 0%, var(--glow-1), transparent 62%),
+    radial-gradient(60vmax 50vmax at 0% 100%, var(--glow-2), transparent 62%),
+    radial-gradient(50vmax 40vmax at 40% 40%, var(--glow-3), transparent 70%);
+}
+body::after {
+  opacity: var(--noise-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 /* 细滚动条 */

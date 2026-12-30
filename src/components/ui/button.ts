@@ -10,8 +10,8 @@ const base =
   "disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const variants: Record<BtnVariant, string> = {
-  primary: "bg-indigo-600 text-on-primary shadow-raised ring-1 ring-black/10 hover:bg-indigo-700",
-  secondary: "bg-raised text-slate-800 shadow-raised ring-1 ring-slate-300 hover:bg-slate-50",
+  primary: "bg-[linear-gradient(180deg,var(--primary-from),var(--primary-to))] text-on-primary shadow-[inset_0_1px_0_0_rgb(255_255_255/0.2),0_6px_16px_-6px_var(--primary-ring)] hover:brightness-110",
+  secondary: "bg-soft-btn text-slate-800 shadow-soft backdrop-blur-md hover:bg-soft-btn-hover",
   ghost: "text-slate-500 hover:bg-slate-50 hover:text-slate-800",
   danger: "text-slate-500 hover:bg-red-50 hover:text-red-600",
 };

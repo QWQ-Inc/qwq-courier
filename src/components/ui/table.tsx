@@ -3,7 +3,7 @@
 
 export function TableCard({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-xl border border-line bg-card ${className}`}>
+    <div className={`overflow-hidden glass rounded-xl ${className}`}>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">{children}</table>
       </div>
@@ -22,7 +22,7 @@ export function Th({
 }) {
   return (
     <th
-      className={`h-10 border-b border-line px-3 align-middle text-xs font-medium tracking-wide whitespace-nowrap text-slate-500 uppercase first:pl-4 last:pr-4 ${
+      className={`h-10 bg-band px-3 align-middle text-xs font-medium tracking-wide whitespace-nowrap text-slate-500 uppercase first:pl-4 last:pr-4 ${
         align === "right" ? "text-right" : "text-left"
       } ${className}`}
     >
@@ -33,7 +33,7 @@ export function Th({
 
 export function Tr({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <tr className={`border-b border-line transition-colors last:border-b-0 hover:bg-row-hover ${className}`}>
+    <tr className={`border-b border-divider transition-colors last:border-b-0 hover:bg-row-hover ${className}`}>
       {children}
     </tr>
   );

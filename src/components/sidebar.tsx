@@ -74,7 +74,7 @@ export function Sidebar({
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
-    <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-card">
+    <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col glass z-10">
       {/* 品牌 */}
       <div className="flex items-center gap-2.5 px-5 py-5">
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-on-primary">

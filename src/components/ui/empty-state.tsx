@@ -17,11 +17,11 @@ export function EmptyState({
 }) {
   return (
     <div
-      className={`flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-card text-center ${
+      className={`flex flex-col items-center glass rounded-xl text-center ${
         compact ? "px-6 py-8" : "px-6 py-12"
       }`}
     >
-      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-slate-50 text-slate-500">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[linear-gradient(135deg,var(--pick-on-from),var(--pick-on-to))] text-indigo-600">
         <Icon className="h-5 w-5" />
       </span>
       <div className="mt-3 text-sm font-semibold text-slate-900">{title}</div>

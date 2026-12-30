@@ -79,7 +79,7 @@ export function TestConsole({
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <form action={action} className="space-y-4 rounded-xl border border-line bg-card p-5">
+      <form action={action} className="space-y-4 glass rounded-xl p-5">
         <input type="hidden" name="mode" value={mode} />
 
         <Field label={t.modeLabel}>
@@ -139,7 +139,7 @@ export function TestConsole({
             </Field>
 
             {/* 模板 → JSON 助手（仅按渠道测试时需要手填 JSON）*/}
-            <div className="rounded-lg border border-line bg-page">
+            <div className="rounded-lg bg-inset">
               <button
                 type="button"
                 onClick={() => setHelperOpen((v) => !v)}
@@ -162,7 +162,7 @@ export function TestConsole({
                   <button
                     type="button"
                     onClick={handleExtract}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-card px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className={btnCls("secondary", "sm")}
                   >
                     <Wand2 className="h-3.5 w-3.5" />
                     {t.extractBtn}
@@ -231,9 +231,7 @@ export function TestConsole({
       <div>
         {state ? (
           <div
-            className={`rounded-xl border p-5 ${
-              state.ok ? "border-emerald-200 bg-emerald-50" : "border-red-200 bg-red-50"
-            }`}
+            className={`rounded-xl p-5 shadow-soft ${state.ok ? "bg-emerald-50" : "bg-red-50"}`}
           >
             <div className="flex items-center gap-2">
               {state.ok ? (
@@ -254,7 +252,7 @@ export function TestConsole({
             {state.detail && (
               <div className="mt-3">
                 <div className="mb-1 text-xs font-medium text-slate-500">{t.response}</div>
-                <pre className="max-h-48 overflow-auto rounded-lg bg-card/70 p-2 text-xs text-slate-600">
+                <pre className="max-h-48 overflow-auto rounded-lg bg-inset p-2 text-xs text-slate-600">
                   {state.detail}
                 </pre>
               </div>

@@ -19,9 +19,9 @@ export function PickIcon({
 }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden border bg-slate-50 text-slate-800 ${
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden text-slate-800 shadow-[inset_0_1px_0_0_var(--glass-hi),var(--sh-sm)] ${
         size === "sm" ? "h-7 w-7 rounded-md" : "h-9 w-9 rounded-lg"
-      } ${on ? "border-pick-ic-on" : "border-slate-200"}`}
+      } ${on ? "bg-pick-ic-on" : "bg-raised"}`}
     >
       {children}
     </span>
@@ -58,10 +58,10 @@ export function PickCard({
       disabled={disabled}
       title={tip}
       aria-pressed={selected}
-      className={`group flex min-h-[76px] w-full items-center gap-3.5 rounded-xl text-left shadow-raised transition-[border-color,box-shadow,background-color,translate] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-pick-ring disabled:cursor-not-allowed disabled:border-slate-200 disabled:shadow-none motion-reduce:transition-none ${
+      className={`group flex min-h-[76px] w-full items-center gap-3.5 rounded-xl px-[18px] py-4 text-left backdrop-blur-md transition-[box-shadow,background-color,translate] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-pick-ring disabled:cursor-not-allowed disabled:shadow-none motion-reduce:transition-none ${
         selected
-          ? "border-2 border-indigo-600 bg-pick-on px-[17px] py-[15px] hover:bg-pick-on-hover"
-          : "border border-line bg-raised px-[18px] py-4 enabled:hover:-translate-y-px enabled:hover:border-pick-edge enabled:hover:bg-pick-hover enabled:hover:shadow-lift motion-reduce:enabled:hover:translate-y-0"
+          ? "bg-[linear-gradient(135deg,var(--pick-on-from),var(--pick-on-to))] shadow-glow"
+          : "bg-raised shadow-[inset_0_1px_0_0_var(--glass-hi),var(--sh-soft)] enabled:hover:-translate-y-px enabled:hover:bg-pick-hover enabled:hover:shadow-lift motion-reduce:enabled:hover:translate-y-0"
       }`}
     >
       {icon && <PickIcon on={selected}>{icon}</PickIcon>}
@@ -84,7 +84,7 @@ export function PickCard({
       ) : trailing === "radio" ? (
         <span
           aria-hidden
-          className="h-5 w-5 shrink-0 rounded-full border-2 border-slate-300 group-enabled:group-hover:border-indigo-600"
+          className="h-5 w-5 shrink-0 rounded-full bg-field shadow-[inset_0_0_0_1.5px_var(--border-strong)] group-enabled:group-hover:shadow-[inset_0_0_0_1.5px_var(--primary)]"
         />
       ) : null}
     </button>
@@ -165,13 +165,13 @@ export function Picker({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={searchPlaceholder ?? dict.ui.search}
-              className="h-9 w-full rounded-md border border-slate-300 bg-card pr-3 pl-9 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-300"
+              className="h-9 w-full rounded-md bg-field pr-3 pl-9 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:bg-field-focus focus:ring-2 focus:ring-indigo-300"
             />
           </label>
         )}
       </div>
       {sections.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-400">
+        <p className="rounded-lg bg-inset px-4 py-8 text-center text-sm text-slate-500">
           {dict.ui.noMatch}
         </p>
       ) : (
@@ -216,7 +216,7 @@ export function PickedSummary({
 }) {
   const { dict } = useI18n();
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-xl border border-line bg-page px-3.5 py-3">
+    <div className="mb-4 flex items-center gap-3 rounded-xl bg-[linear-gradient(135deg,var(--pick-on-from),var(--pick-on-to))] px-3.5 py-3">
       {icon && <PickIcon>{icon}</PickIcon>}
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold text-slate-900">{name}</div>

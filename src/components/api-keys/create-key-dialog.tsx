@@ -82,7 +82,7 @@ export function CreateKeyDialog({
         </Field>
 
         {scopeType === "SCOPED" && (
-          <div className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-page p-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 rounded-lg bg-inset p-3 sm:grid-cols-3">
             {METHOD_KEYS.map((m) => (
               <label key={m} className="flex items-center gap-2 text-sm text-slate-700">
                 <input

@@ -27,7 +27,7 @@ export function Switch({
       onClick={type === "button" && onChange ? () => onChange(!checked) : undefined}
       className={`relative inline-flex shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50 ${
         sm ? "h-5 w-9" : "h-6 w-11"
-      } ${checked ? "bg-emerald-600" : "bg-slate-300"}`}
+      } ${checked ? "bg-emerald-600" : "bg-slate-400"}`}
     >
       <span
         className={`inline-block rounded-full bg-white shadow transition-transform ${
