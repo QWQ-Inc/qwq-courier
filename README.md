@@ -226,7 +226,7 @@ kubectl apply -f k8s/qwq-courier.yaml
 
 - 切 Postgres：把 `prisma/schema.prisma` 的 `provider` 改为 `"postgresql"`，`DATABASE_URL` 填连接串（`src/lib/db.ts` 自动换适配器）。
   多租户 + 分发可靠性已在 PostgreSQL 16 上验证：空库建表、旧库（有数据）升级、全部测试通过
-  （跑法：provider 改为 postgresql → `npx prisma generate` → `TEST_DATABASE_URL=postgres://… npm test`，测试会清空该库）。
+  （跑法：provider 改为 postgresql → `npx prisma generate` → 建一个空库 → `TEST_DATABASE_URL=postgres://…/空库 npm test`）。
 - **旧 Postgres 库升级**：分组/模板编号从「全局唯一」改为「租户内唯一」时，`prisma db push` 会因「新增唯一约束」要求
   `--accept-data-loss`。`npm start` 已先执行幂等的 `prisma/upgrade-tenancy.mjs` 把这一步用等价 SQL 做掉，再 `db push`。
   手动升级：`npm run db:upgrade`。SQLite 无需额外处理。
