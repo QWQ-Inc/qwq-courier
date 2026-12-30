@@ -17,7 +17,8 @@ import { secretKeysOf, getDriver } from "@/lib/comm/registry";
 import { extractTemplateVars } from "@/lib/template-vars";
 import { tenantDb, type TenantDb } from "./db";
 import { DEFAULT_TENANT_ID, tenantLimitsOf, monthStartUtc } from "./shared";
-import { findTenantByIdOrRef, deleteTenantCascade, type TenantRow } from "./tenants";
+import { findTenantByIdOrRef, deleteTenantCascade, monthlySendsUsed, type TenantRow } from "./tenants";
+import { quotaSupported, quotaView, syncChannelQuota } from "@/lib/dispatch/quota";
 
 // 租户管理 API（外部平台把本实例当「源站」为多个工作区开通/管理用）的公共逻辑。
 // 鉴权：authenticateTenantAdminKey —— 默认租户里实例管理员签发、开启 allowIam 的高权限密钥。
@@ -303,6 +304,11 @@ export async function updateKey(ctx: { tenant: TenantRow; db: TenantDb; ownerId:
     if (rl === "bad") return fail(400, "rateLimitPerMin 须为 ≥1 的整数或 null");
     data.rateLimitPerMin = rl;
   }
+  if (has(b, "priority")) {
+    const pr = intOrNull(b.priority, 0);
+    if (pr === "bad" || pr === null) return fail(400, "priority 须为 ≥0 的整数");
+    data.priority = pr;
+  }
   if (has(b, "allowIam")) data.allowIam = b.allowIam === true;
   const updated = await ctx.db.apiKey.update({ where: { id: k.id }, data });
   await audit(ctx.ownerId, "apikey.update", updated.name, ctx.tenant.id);
@@ -453,6 +459,7 @@ export function channelView(c: ChannelRow & { group?: { code: string } | null })
     name: c.name,
     enabled: c.enabled,
     weight: c.weight,
+    priority: c.priority,
     rateLimitPerMin: c.rateLimitPerMin,
     usageCount: c.usageCount,
     lastUsedAt: c.lastUsedAt?.toISOString() ?? null,
@@ -505,12 +512,15 @@ export async function createChannel(ctx: { tenant: TenantRow; db: TenantDb; owne
   const weight = typeof b.weight === "number" && b.weight >= 1 ? Math.floor(b.weight) : 1;
   const rl = has(b, "rateLimitPerMin") ? intOrNull(b.rateLimitPerMin, 1) : null;
   if (rl === "bad") return fail(400, "rateLimitPerMin 须为 ≥1 的整数或 null");
+  const priority = has(b, "priority") ? intOrNull(b.priority, 0) : 0;
+  if (priority === "bad" || priority === null) return fail(400, "priority 须为 ≥0 的整数");
   const c = await ctx.db.channel.create({
     data: {
       groupId: g.id,
       provider,
       name,
       weight,
+      priority,
       rateLimitPerMin: rl,
       enabled: b.enabled === false ? false : true,
       config: serializeConfig(provider, merged.obj),
@@ -720,57 +730,52 @@ export async function listLogs(ctx: { db: TenantDb }, url: URL) {
 
 const MAX_USAGE_DAYS = 93;
 
-/** 渠道上的「上游配额快照」类字段（字段名含 quota，排除本地限速）；没有此类字段时返回 null。
- * 由渠道可靠性改造（上游服务商配额快照）提供；这里按字段名宽松探测，便于两条分支独立合并。 */
-function upstreamQuotaOf(row: Record<string, unknown>): Record<string, unknown> | null {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(row)) {
-    if (!/quota/i.test(k) || v === null || v === undefined) continue;
-    let val: unknown = v;
-    if (typeof v === "string" && /^[\[{]/.test(v.trim())) {
-      try {
-        val = JSON.parse(v);
-      } catch {
-        /* 保持原字符串 */
-      }
-    }
-    out[k] = val instanceof Date ? val.toISOString() : val;
-  }
-  return Object.keys(out).length ? out : null;
-}
-
-/** 租户的配额/限制与本期用量（拉取友好；供外部平台展示与预警） */
-export async function quotaStatus(ctx: { tenant: TenantRow; db: TenantDb }) {
+/** 租户的配额/限制与本期用量（拉取友好；供外部平台展示与预警）。refresh=true 时先从服务商拉一次上游额度 */
+export async function quotaStatus(ctx: { tenant: TenantRow; db: TenantDb }, opts: { refresh?: boolean } = {}) {
   const now = new Date();
   const periodStart = monthStartUtc(now);
   const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const [used, byMethod, lastMinute, channels] = await Promise.all([
-    ctx.db.callLog.count({ where: { source: "API", status: "SUCCESS", createdAt: { gte: periodStart } } }),
-    ctx.db.callLog.groupBy({
+
+  if (opts.refresh) {
+    // 现拉上游额度：只拉本租户、启用、且服务商支持额度查询的渠道（逐个，带超时）
+    const supported = (await ctx.db.channel.findMany({ where: { enabled: true }, select: { id: true, provider: true } }))
+      .filter((c) => quotaSupported(c.provider))
+      .slice(0, 50);
+    for (const c of supported) await syncChannelQuota(c.id, ctx.tenant.id).catch(() => {});
+  }
+
+  const minuteBucket = Math.floor(now.getTime() / 60_000);
+  const [used, byMethodStatus, rateRow, channels, snaps] = await Promise.all([
+    monthlySendsUsed(ctx.tenant.id, now),
+    ctx.db.message.groupBy({
       by: ["method", "status"],
       where: { source: "API", createdAt: { gte: periodStart } },
       _count: { _all: true },
     }),
-    ctx.db.callLog.count({ where: { source: "API", createdAt: { gte: new Date(now.getTime() - 60_000) } } }),
+    ctx.db.dispatchCounter.findFirst({ where: { kind: "trl", subject: ctx.tenant.id, bucket: minuteBucket } }),
     ctx.db.channel.findMany({ include: { group: true }, orderBy: { createdAt: "asc" } }),
+    ctx.db.channelQuota.findMany(),
   ]);
   const limits = tenantLimitsOf(ctx.tenant);
   const quota = ctx.tenant.monthlySendQuota;
+  // 按方式：success = 已发出 / 已送达；failed = 最终失败 / 退信；other = 排队中 / 发送中
   const methods: Record<string, { success: number; failed: number; other: number }> = {};
-  for (const r of byMethod) {
-    const m = (methods[r.method] ??= { success: 0, failed: 0, other: 0 });
-    if (r.status === "SUCCESS") m.success += r._count._all;
-    else if (r.status === "FAILED") m.failed += r._count._all;
+  for (const r of byMethodStatus) {
+    const m = (methods[r.method ?? "UNKNOWN"] ??= { success: 0, failed: 0, other: 0 });
+    if (r.status === "sent" || r.status === "delivered") m.success += r._count._all;
+    else if (r.status === "failed" || r.status === "bounced") m.failed += r._count._all;
     else m.other += r._count._all;
   }
-  const upstream = channels
-    .map((c) => {
-      const q = upstreamQuotaOf(c as unknown as Record<string, unknown>);
-      return q
-        ? { channelId: c.id, name: c.name, provider: c.provider, groupCode: c.group?.code, enabled: c.enabled, ...q }
-        : null;
-    })
-    .filter(Boolean);
+  const snapOf = new Map(snaps.map((q) => [q.channelId, q]));
+  const upstream = channels.map((c) => ({
+    channelId: c.id,
+    name: c.name,
+    provider: c.provider,
+    groupCode: c.group?.code,
+    enabled: c.enabled,
+    ...quotaView(snapOf.get(c.id) ?? null, c.provider),
+  }));
+  const alerting = upstream.filter((u) => u.status === "low" || u.status === "exhausted" || u.status === "paused");
   return {
     tenantId: ctx.tenant.id,
     status: ctx.tenant.status,
@@ -783,24 +788,27 @@ export async function quotaStatus(ctx: { tenant: TenantRow; db: TenantDb }) {
       features: limits.features, // null = 不限
     },
     sends: {
+      // 计数口径：本月 API 来源、已受理且未最终失败的消息（受理即计数、最终失败退还；见 API.md 17.6）
       used,
       remaining: quota == null ? null : Math.max(0, quota - used),
       exhausted: quota != null && used >= quota,
       usedPct: quota ? Math.min(100, Math.round((used / quota) * 1000) / 10) : null,
       byMethod: methods,
     },
-    rate: { lastMinute, limit: ctx.tenant.rateLimitPerMin },
+    rate: { lastMinute: rateRow?.count ?? 0, limit: ctx.tenant.rateLimitPerMin },
     channels: {
       total: channels.length,
       enabled: channels.filter((c) => c.enabled).length,
-      // 上游服务商配额快照（渠道侧有该数据时才有内容）
+      // 上游服务商额度快照（来自定时同步 / ?refresh=1 现拉；不含任何凭证）
       upstreamQuota: upstream,
+      upstreamAlerts: alerting.length,
     },
   };
 }
 
-export async function quotaResponse(ctx: { tenant: TenantRow; db: TenantDb }) {
-  return ok({ quota: await quotaStatus(ctx) });
+export async function quotaResponse(ctx: { tenant: TenantRow; db: TenantDb }, url?: URL) {
+  const refresh = url?.searchParams.get("refresh") === "1";
+  return ok({ quota: await quotaStatus(ctx, { refresh }) });
 }
 
 /**

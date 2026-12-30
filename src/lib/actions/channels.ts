@@ -6,7 +6,7 @@ import { logOperation } from "@/lib/audit";
 import { canUseMethod, canAccessFeature } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
-import { METHOD_KEYS, PROVIDER_FIELDS, type MethodKey } from "@/lib/constants";
+import { METHOD_KEYS, PROVIDER_FIELDS, STRATEGY_KEYS, type MethodKey, type StrategyKey } from "@/lib/constants";
 import { serializeConfig, resolveConfig } from "@/lib/comm/credentials";
 import { listVolcSecondTemplates, type VolcSecondTemplate } from "@/lib/dispatch/providers/volc-sms";
 
@@ -140,7 +140,8 @@ export async function createGroupAction(_prev: FormState, fd: FormData): Promise
   const method = str(fd, "method");
   const name = str(fd, "name");
   const code = str(fd, "code");
-  const strategy = str(fd, "strategy") || "ROUND_ROBIN";
+  const strategyRaw = str(fd, "strategy");
+  const strategy = STRATEGY_KEYS.includes(strategyRaw as StrategyKey) ? strategyRaw : "ROUND_ROBIN";
 
   if (!METHOD_KEYS.includes(method as MethodKey)) return { error: t.errRequired };
   if (!canUseMethod(user, method)) return { error: t.errNoPermission };
@@ -165,7 +166,8 @@ export async function updateGroupAction(_prev: FormState, fd: FormData): Promise
   const id = str(fd, "id");
   const name = str(fd, "name");
   const code = str(fd, "code");
-  const strategy = str(fd, "strategy") || "ROUND_ROBIN";
+  const strategyRaw = str(fd, "strategy");
+  const strategy = STRATEGY_KEYS.includes(strategyRaw as StrategyKey) ? strategyRaw : "ROUND_ROBIN";
 
   if (!id) return { error: t.errRequired };
   if (!name) return { error: t.errName };
@@ -235,6 +237,7 @@ export async function createChannelAction(_prev: FormState, fd: FormData): Promi
   const weight = Math.max(1, Number(str(fd, "weight") || "1") || 1);
   const rateRaw = str(fd, "rateLimitPerMin");
   const rateLimitPerMin = rateRaw ? Math.max(1, Number(rateRaw) || 0) || null : null;
+  const priority = Math.trunc(Number(str(fd, "priority") || "0")) || 0;
 
   if (!groupId || !provider) return { error: t.errRequired };
   if (!name) return { error: t.errName };
@@ -247,7 +250,7 @@ export async function createChannelAction(_prev: FormState, fd: FormData): Promi
   if ("error" in config) return { error: config.error };
 
   await db.channel.create({
-    data: { groupId, provider, name, weight, rateLimitPerMin, config: serializeConfig(provider, config) },
+    data: { groupId, provider, name, weight, rateLimitPerMin, priority, config: serializeConfig(provider, config) },
   });
   await logOperation(user, "channel.create", name);
   revalidatePath("/channels");
@@ -265,6 +268,7 @@ export async function updateChannelAction(_prev: FormState, fd: FormData): Promi
   const weight = Math.max(1, Number(str(fd, "weight") || "1") || 1);
   const rateRaw = str(fd, "rateLimitPerMin");
   const rateLimitPerMin = rateRaw ? Math.max(1, Number(rateRaw) || 0) || null : null;
+  const priority = Math.trunc(Number(str(fd, "priority") || "0")) || 0;
 
   if (!id || !provider) return { error: t.errRequired };
   if (!name) return { error: t.errName };
@@ -278,7 +282,7 @@ export async function updateChannelAction(_prev: FormState, fd: FormData): Promi
 
   await db.channel.update({
     where: { id },
-    data: { name, weight, rateLimitPerMin, config: serializeConfig(provider, config) },
+    data: { name, weight, rateLimitPerMin, priority, config: serializeConfig(provider, config) },
   });
   await logOperation(user, "channel.update", name);
   revalidatePath("/channels");
@@ -310,4 +314,19 @@ export async function setChannelEnabledAction(fd: FormData) {
     await logOperation(user, enabled ? "channel.enable" : "channel.disable", ch.name);
     revalidatePath("/channels");
   }
+}
+
+// ---------- 上游额度同步（手动刷新） ----------
+
+export async function refreshChannelQuotaAction(fd: FormData) {
+  const { user, db } = await requireScope();
+  if (!canAccessFeature(user, "channels")) return;
+  const id = String(fd.get("id") ?? "");
+  if (!id) return;
+  // 先在当前租户内确认渠道存在（别的租户的渠道 id 在这里查不到）
+  const ch = await db.channel.findUnique({ where: { id }, include: { group: true } });
+  if (!ch || !canUseMethod(user, ch.group.method)) return;
+  const { syncChannelQuota } = await import("@/lib/dispatch/quota");
+  await syncChannelQuota(id, user.activeTenantId).catch(() => {});
+  revalidatePath("/channels");
 }

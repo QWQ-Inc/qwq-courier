@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { authenticateApiKey, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
 import { originateVoiceCall } from "@/lib/comm/voice";
 
 // 外部系统带 API 密钥发起 click-to-call：{ group | channel, to, from? }
 export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const key = auth.key;
   if (!keyAllowsMethod(key, "VOICE")) {
     return NextResponse.json({ success: false, error: "密钥无 VOICE 权限 / key not allowed for VOICE" }, { status: 403 });

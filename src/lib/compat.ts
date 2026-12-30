@@ -1,6 +1,5 @@
 import "server-only";
 import { authenticateRawKey, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
-import { checkTenantSendBudget } from "@/lib/tenancy/tenants";
 import { dispatchByGroupCode } from "@/lib/dispatch/engine";
 
 // 兼容层：让别的推送系统（Server酱 / PushPlus / Bark / 通用）按各自格式把消息发进来。
@@ -82,9 +81,6 @@ export async function runCompat(
   const content = [title, body].filter(Boolean).join("\n\n");
   if (!content) return { ok: false, status: 400, error: "消息内容为空" };
 
-  const budget = await checkTenantSendBudget(apiKey.tenant);
-  if (budget) return { ok: false, status: budget.status, error: budget.error };
-
   const r = await dispatchByGroupCode(
     group.code,
     { to: msg.to, subject: title || undefined, content },
@@ -93,7 +89,9 @@ export async function runCompat(
       source: "API",
       apiKeyId: apiKey.id,
       requestIp: getClientIp(req) ?? undefined,
+      // 受租户限速 / 月配额约束（受理即计数，最终失败退还）
+      budgetTenant: apiKey.tenant,
     },
   );
-  return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 502), error: r.error, channelId: r.channelId };
+  return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 503), error: r.error, channelId: r.channelId };
 }

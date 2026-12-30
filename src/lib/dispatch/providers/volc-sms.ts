@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac } from "crypto";
-import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
+import type { ChannelConfig, DispatchPayload, SendOptions, SendResult } from "../types";
+import { invalidMessage, networkFailure, volcSmsPermanent } from "../classify";
 
 // 火山引擎短信 SendSms（Volcengine Signature V4，HMAC-SHA256）
 
@@ -130,13 +131,17 @@ export async function listVolcSecondTemplates(
   }
 }
 
-export async function sendVolcSms(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+export async function sendVolcSms(
+  config: ChannelConfig,
+  payload: DispatchPayload,
+  opts: SendOptions = {},
+): Promise<SendResult> {
   const { accessKeyId, secretAccessKey, smsAccount, sign, region } = config;
   if (!accessKeyId || !secretAccessKey || !smsAccount || !sign) {
     return { ok: false, error: "火山引擎短信配置不完整 / incomplete config" };
   }
-  if (!payload.to) return { ok: false, error: "缺少接收手机号 / missing phone" };
-  if (!payload.templateCode) return { ok: false, error: "缺少短信模板 ID(TemplateID)" };
+  if (!payload.to) return invalidMessage("缺少接收手机号 / missing phone");
+  if (!payload.templateCode) return invalidMessage("缺少短信模板 ID(TemplateID)");
 
   const host = "sms.volcengineapi.com";
   const service = "volcSMS";
@@ -184,14 +189,30 @@ export async function sendVolcSms(config: ChannelConfig, payload: DispatchPayloa
       },
       body,
       cache: "no-store",
+      signal: opts.signal,
     });
     const data = (await res.json().catch(() => null)) as {
       ResponseMetadata?: { Error?: { Code?: string; Message?: string } };
+      Result?: { MessageID?: string[] | string };
     } | null;
     const err = data?.ResponseMetadata?.Error;
-    if (err) return { ok: false, error: err.Message || err.Code, info: JSON.stringify(data) };
-    return { ok: res.ok, error: res.ok ? undefined : `HTTP ${res.status}`, info: JSON.stringify(data) };
+    if (err) {
+      return {
+        ok: false,
+        error: err.Message || err.Code,
+        info: JSON.stringify(data),
+        code: err.Code,
+        permanent: volcSmsPermanent(err.Code, err.Message),
+      };
+    }
+    const mid = data?.Result?.MessageID;
+    return {
+      ok: res.ok,
+      error: res.ok ? undefined : `HTTP ${res.status}`,
+      info: JSON.stringify(data),
+      providerMessageId: Array.isArray(mid) ? mid[0] : mid,
+    };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }

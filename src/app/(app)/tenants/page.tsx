@@ -2,7 +2,8 @@ import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
 import { requireFeature } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
-import { DEFAULT_TENANT_ID, monthStartUtc } from "@/lib/tenancy/shared";
+import { DEFAULT_TENANT_ID } from "@/lib/tenancy/shared";
+import { monthlySendsUsedByTenant } from "@/lib/tenancy/tenants";
 import { switchTenantAction, setTenantStatusAction } from "@/lib/actions/tenants";
 import { CreateTenantForm } from "@/components/tenants/create-tenant-form";
 
@@ -18,11 +19,7 @@ export default async function TenantsPage() {
     prisma.channelGroup.groupBy({ by: ["tenantId"], _count: { _all: true } }),
     prisma.apiKey.groupBy({ by: ["tenantId"], _count: { _all: true } }),
     prisma.user.groupBy({ by: ["tenantId"], _count: { _all: true } }),
-    prisma.callLog.groupBy({
-      by: ["tenantId"],
-      where: { source: "API", status: "SUCCESS", createdAt: { gte: monthStartUtc() } },
-      _count: { _all: true },
-    }),
+    monthlySendsUsedByTenant(),
   ]);
   const count = (rows: { tenantId: string; _count: { _all: number } }[], id: string) =>
     rows.find((r) => r.tenantId === id)?._count._all ?? 0;
@@ -76,7 +73,7 @@ export default async function TenantsPage() {
                     <td className="px-5 py-2.5 text-slate-600">{count(groups, x.id)}</td>
                     <td className="px-5 py-2.5 text-slate-600">{count(keys, x.id)}</td>
                     <td className="px-5 py-2.5 text-slate-600">{count(users, x.id)}</td>
-                    <td className="px-5 py-2.5 text-slate-600">{count(sent, x.id)}</td>
+                    <td className="px-5 py-2.5 text-slate-600">{sent.get(x.id) ?? 0}</td>
                     <td className="px-5 py-2.5 text-slate-600">{x.monthlySendQuota ?? t.unlimited}</td>
                     <td className="px-5 py-2.5">
                       <div className="flex justify-end gap-2">

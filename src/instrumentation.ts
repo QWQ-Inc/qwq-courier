@@ -17,6 +17,17 @@ export async function register() {
     console.warn("[QWQCourier] 默认租户初始化跳过（首次使用时会自动补建）：", (e as Error).message);
   }
 
+  // 4) 异步发送队列 / 状态回调 / 过期数据清理的后台 worker（构建阶段不启动）
+  //    worker 跨租户认领到期任务，但每条任务都按其自身 tenantId 执行（见 dispatch/queue.ts）
+  if (process.env.NEXT_PHASE !== "phase-production-build") {
+    try {
+      const { startDispatchWorker } = await import("@/lib/dispatch/queue");
+      startDispatchWorker();
+    } catch (e) {
+      console.warn("[QWQCourier] 分发 worker 启动失败：", (e as Error).message);
+    }
+  }
+
   try {
     const { ensureSetupCode } = await import("@/lib/setup-state");
     const code = await ensureSetupCode();

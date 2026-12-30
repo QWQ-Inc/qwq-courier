@@ -1,7 +1,9 @@
 // 旧库升级：在「无租户」结构的库上执行 prisma db push，数据应原样归入默认租户
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 // @ts-expect-error -- better-sqlite3 未带类型声明（仅测试直接使用）
 import Database from "better-sqlite3";
@@ -28,9 +30,10 @@ CREATE UNIQUE INDEX "Template_code_key" ON "Template"("code");
 // 仅 SQLite：PostgreSQL 的升级路径由 prisma/upgrade-tenancy.mjs 负责（见 README「多租户」）
 const isSqlite = !/^postgres/i.test(process.env.DATABASE_URL ?? "");
 
-test("旧库 db push 后：数据归入默认租户、编号改为租户内唯一", { skip: !isSqlite }, () => {
-  const root = process.env.TEST_ROOT!;
-  const file = path.join(process.env.TEST_TMP_DIR!, "legacy.db");
+test.skipIf(!isSqlite)("旧库 db push 后：数据归入默认租户、编号改为租户内唯一", () => {
+  const root = process.cwd();
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "qwq-courier-legacy-"));
+  const file = path.join(tmp, "legacy.db");
   const db = new Database(file);
   db.exec(LEGACY_DDL);
   const now = Date.now();
@@ -56,5 +59,9 @@ test("旧库 db push 后：数据归入默认租户、编号改为租户内唯�
   assert.throws(() =>
     after.prepare(`INSERT INTO ChannelGroup (id,tenantId,method,code,name,updatedAt) VALUES ('g3','default','WEBHOOK','hook-1','Y',?)`).run(now),
   );
+  // 分发可靠性的新表一并建出，且带 tenantId（默认 default）
+  const cols = (after.prepare(`PRAGMA table_info("Message")`).all() as { name: string; dflt_value: string | null }[]);
+  assert.equal(cols.find((c) => c.name === "tenantId")?.dflt_value, "'default'");
   after.close();
-});
+  rmSync(tmp, { recursive: true, force: true });
+}, 60_000);

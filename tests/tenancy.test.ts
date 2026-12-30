@@ -1,5 +1,5 @@
-// 多租户隔离测试：node test/run.mjs
-import { test, before, after } from "node:test";
+// 多租户隔离测试（vitest；原 node:test 版本移植而来，断言仍用 node:assert）
+import { test, beforeAll as before, afterAll as after } from "vitest";
 import assert from "node:assert/strict";
 import { prisma } from "@/lib/db";
 import { tenantDb } from "@/lib/tenancy/db";
@@ -26,7 +26,7 @@ import * as tLogsRoute from "@/app/api/v1/tenants/[id]/logs/route";
 import * as tUsageRoute from "@/app/api/v1/tenants/[id]/usage/route";
 import * as tUsersRoute from "@/app/api/v1/tenants/[id]/users/route";
 import * as tQuotaRoute from "@/app/api/v1/tenants/[id]/quota/route";
-import { seedOwner, makeKey, call, stubFetch, uniq } from "./helpers";
+import { seedOwner, makeKey, call, stubFetch, uniq } from "./tenant-helpers";
 
 let ownerId = "";
 let adminKey = ""; // 实例级「可管理 IAM」密钥
@@ -298,6 +298,7 @@ test("租户管理 API：CRUD、密钥轮换、暂停、配额、机密不回显
   const over = await call(sendRoute.POST, { method: "POST", key: T.key, body: { group: "alerts", content: "2" } });
   assert.equal(over.status, 429);
   assert.equal(over.json.code, "quota_exceeded");
+  assert.ok(Number(over.headers.get("retry-after")) > 0);
 
   // 用量汇总
   const usage = await call(tUsageRoute.GET, { key: adminKey, params: p });
@@ -313,7 +314,10 @@ test("租户管理 API：CRUD、密钥轮换、暂停、配额、机密不回显
   assert.equal(q.json.quota.sends.exhausted, true);
   assert.equal(q.json.quota.sends.byMethod.WEBHOOK.success, 1);
   assert.equal(q.json.quota.suspended, false);
+  // 上游额度：每个渠道一条（来自 ChannelQuota 快照；Webhook 无上游额度接口 → unsupported）
   assert.ok(Array.isArray(q.json.quota.channels.upstreamQuota));
+  assert.equal(q.json.quota.channels.upstreamQuota[0].channelId, T.channelId);
+  assert.equal(q.json.quota.channels.upstreamQuota[0].status, "unsupported");
   const list = await call(tenantsRoute.GET, { key: adminKey, path: `/?usage=1&externalRef=${encodeURIComponent(ref)}` });
   assert.equal(list.json.tenants[0].usage.usedThisMonth, 1);
   assert.equal(list.json.tenants[0].usage.remaining, 0);

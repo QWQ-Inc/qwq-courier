@@ -13,7 +13,8 @@ import { DEFAULT_TENANT_ID } from "./shared";
 // ⚠️ 嵌套写（如 channelGroup.create({ data: { channels: { create: [...] } } })）不会被注入，
 //    本仓库约定不对租户模型做嵌套 create；需要时分两步写。
 // ⚠️ User 不在此列：登录按全局用户名/邮箱进行，用户查询在调用处显式按 tenantId 过滤。
-// 需要跨租户的全局访问（入站 webhook 按渠道 id 定位、实例管理员总览、数据迁移）请直接用 `prisma`
+// 需要跨租户的全局访问（入站 webhook / 送达回执按渠道 id 定位、后台 worker 认领到期任务与过期清理、
+// 实例管理员总览、数据迁移）请直接用 `prisma`
 // 并在旁边注释说明原因，便于审计（grep 「tenant: global」）。
 
 export const TENANT_MODELS = new Set([
@@ -27,6 +28,13 @@ export const TENANT_MODELS = new Set([
   "VoiceCall",
   "AuditLog",
   "ConnectCode",
+  // 分发可靠性：消息记录 / 渠道尝试 / 幂等键 / 计数器 / 状态回调 / 上游额度快照
+  "Message",
+  "MessageAttempt",
+  "IdempotencyKey",
+  "DispatchCounter",
+  "WebhookDelivery",
+  "ChannelQuota",
 ]);
 
 const WHERE_OPS = new Set([

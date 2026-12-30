@@ -81,7 +81,7 @@ export function GroupDialog({
           <input name="code" {...bind("code")} placeholder={c.groupCodePlaceholder} className={inputCls} />
         </Field>
 
-        <Field label={c.strategy}>
+        <Field label={c.strategy} help={c.strategyHelp}>
           <select name="strategy" {...bind("strategy")} className={selectCls}>
             {STRATEGY_KEYS.map((s) => (
               <option key={s} value={s}>

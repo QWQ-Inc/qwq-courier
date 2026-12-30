@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticateIamKey } from "@/lib/api-auth";
+import { authenticateIamKey, authErrorResponse } from "@/lib/api-auth";
 import type { IamScope } from "@/lib/iam-core";
 import { createIamUser, listIamUsers } from "@/lib/iam-core";
 
@@ -14,14 +14,14 @@ function scopeOf(a: { parentId: string; tenantId: string }): IamScope {
 
 export async function GET(req: Request) {
   const auth = await authenticateIamKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const list = await listIamUsers(scopeOf(auth));
   return NextResponse.json({ success: true, count: list.length, accounts: list });
 }
 
 export async function POST(req: Request) {
   const auth = await authenticateIamKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
 
   let body: Record<string, unknown>;
   try {

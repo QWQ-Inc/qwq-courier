@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac } from "crypto";
-import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
+import type { ChannelConfig, DispatchPayload, SendOptions, SendResult } from "../types";
+import { invalidMessage, networkFailure, tencentSmsPermanent } from "../classify";
 
 // 腾讯云短信 SendSms（TC3-HMAC-SHA256 签名，v2021-01-11）
 
@@ -11,28 +12,17 @@ function hmac(key: Buffer | string, data: string): Buffer {
   return createHmac("sha256", key).update(data, "utf8").digest();
 }
 
-export async function sendTencentSms(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
-  const { secretId, secretKey, sdkAppId, signName, region } = config;
-  if (!secretId || !secretKey || !sdkAppId || !signName) {
-    return { ok: false, error: "腾讯云短信配置不完整 / incomplete config" };
-  }
-  if (!payload.to) return { ok: false, error: "缺少接收手机号 / missing phone" };
-  if (!payload.templateCode) return { ok: false, error: "缺少短信模板 ID(TemplateId)" };
-
+/** 腾讯云短信 API 通用签名请求（TC3-HMAC-SHA256，sms v2021-01-11）。发送与额度查询共用。 */
+export async function tencentSmsRequest(
+  creds: { secretId: string; secretKey: string; region?: string },
+  action: string,
+  bodyObj: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<Response> {
   const host = "sms.tencentcloudapi.com";
   const service = "sms";
-  const action = "SendSms";
   const version = "2021-01-11";
-  const phone = payload.to.startsWith("+") ? payload.to : `+86${payload.to}`;
-  const paramSet = payload.variables ? Object.values(payload.variables).map(String) : [];
-
-  const body = JSON.stringify({
-    PhoneNumberSet: [phone],
-    SmsSdkAppId: sdkAppId,
-    SignName: signName,
-    TemplateId: payload.templateCode,
-    TemplateParamSet: paramSet,
-  });
+  const body = JSON.stringify(bodyObj);
 
   const timestamp = Math.floor(Date.now() / 1000);
   const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
@@ -43,39 +33,86 @@ export async function sendTencentSms(config: ChannelConfig, payload: DispatchPay
   const credentialScope = `${date}/${service}/tc3_request`;
   const stringToSign = `TC3-HMAC-SHA256\n${timestamp}\n${credentialScope}\n${sha256hex(canonicalRequest)}`;
 
-  const secretDate = hmac(`TC3${secretKey}`, date);
+  const secretDate = hmac(`TC3${creds.secretKey}`, date);
   const secretService = hmac(secretDate, service);
   const secretSigning = hmac(secretService, "tc3_request");
   const signature = createHmac("sha256", secretSigning).update(stringToSign, "utf8").digest("hex");
-  const authorization = `TC3-HMAC-SHA256 Credential=${secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const authorization = `TC3-HMAC-SHA256 Credential=${creds.secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  return fetch(`https://${host}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": ct,
+      Host: host,
+      Authorization: authorization,
+      "X-TC-Action": action,
+      "X-TC-Timestamp": String(timestamp),
+      "X-TC-Version": version,
+      "X-TC-Region": creds.region || "ap-guangzhou",
+    },
+    body,
+    cache: "no-store",
+    signal,
+  });
+}
+
+export async function sendTencentSms(
+  config: ChannelConfig,
+  payload: DispatchPayload,
+  opts: SendOptions = {},
+): Promise<SendResult> {
+  const { secretId, secretKey, sdkAppId, signName, region } = config;
+  if (!secretId || !secretKey || !sdkAppId || !signName) {
+    return { ok: false, error: "腾讯云短信配置不完整 / incomplete config" };
+  }
+  if (!payload.to) return invalidMessage("缺少接收手机号 / missing phone");
+  if (!payload.templateCode) return invalidMessage("缺少短信模板 ID(TemplateId)");
+
+  const phone = payload.to.startsWith("+") ? payload.to : `+86${payload.to}`;
+  const paramSet = payload.variables ? Object.values(payload.variables).map(String) : [];
 
   try {
-    const res = await fetch(`https://${host}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": ct,
-        Host: host,
-        Authorization: authorization,
-        "X-TC-Action": action,
-        "X-TC-Timestamp": String(timestamp),
-        "X-TC-Version": version,
-        "X-TC-Region": region || "ap-guangzhou",
+    const res = await tencentSmsRequest(
+      { secretId, secretKey, region },
+      "SendSms",
+      {
+        PhoneNumberSet: [phone],
+        SmsSdkAppId: sdkAppId,
+        SignName: signName,
+        TemplateId: payload.templateCode,
+        TemplateParamSet: paramSet,
       },
-      body,
-      cache: "no-store",
-    });
+      opts.signal,
+    );
     const data = (await res.json().catch(() => null)) as {
       Response?: {
         Error?: { Code?: string; Message?: string };
-        SendStatusSet?: { Code?: string; Message?: string }[];
+        SendStatusSet?: { Code?: string; Message?: string; SerialNo?: string }[];
       };
     } | null;
     const r = data?.Response;
-    if (r?.Error) return { ok: false, error: r.Error.Message || r.Error.Code, info: JSON.stringify(data) };
-    const send = r?.SendStatusSet?.[0];
-    if (send && send.Code !== "Ok") return { ok: false, error: send.Message || send.Code, info: JSON.stringify(data) };
-    return { ok: true, info: JSON.stringify(data) };
+    if (r?.Error) {
+      return {
+        ok: false,
+        error: r.Error.Message || r.Error.Code,
+        info: JSON.stringify(data),
+        code: r.Error.Code,
+        permanent: tencentSmsPermanent(r.Error.Code),
+      };
+    }
+    if (!r) return { ok: false, error: `HTTP ${res.status}`, info: JSON.stringify(data) };
+    const send = r.SendStatusSet?.[0];
+    if (send && send.Code !== "Ok") {
+      return {
+        ok: false,
+        error: send.Message || send.Code,
+        info: JSON.stringify(data),
+        code: send.Code,
+        permanent: tencentSmsPermanent(send.Code),
+      };
+    }
+    return { ok: true, info: JSON.stringify(data), providerMessageId: send?.SerialNo };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }

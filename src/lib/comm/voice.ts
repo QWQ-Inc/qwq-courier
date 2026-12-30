@@ -1,6 +1,7 @@
 import "server-only";
 import { tenantDb } from "@/lib/tenancy/db";
 import { selectChannelsForGroup } from "@/lib/dispatch/engine";
+import { bumpChannelUsage } from "@/lib/dispatch/counters";
 import { getDriver } from "./registry";
 import { resolveConfig } from "./credentials";
 import { saveMedia } from "./media";
@@ -47,7 +48,7 @@ export async function originateVoiceCall(args: VoiceCallArgs): Promise<VoiceCall
     if (!group) return { ok: false, error: `分组不存在: ${args.group}`, httpStatus: 404 };
     if (!group.enabled) return { ok: false, error: `分组已停用: ${args.group}`, httpStatus: 400 };
     if (group.method !== "VOICE") return { ok: false, error: `分组 ${args.group} 不是语音分组`, httpStatus: 400 };
-    const ordered = await selectChannelsForGroup(group.id);
+    const ordered = await selectChannelsForGroup(group.id, args.tenantId);
     if (!ordered || ordered.length === 0) return { ok: false, error: `分组无可用渠道: ${args.group}`, httpStatus: 400 };
     channels = ordered;
   } else {
@@ -92,6 +93,7 @@ export async function originateVoiceCall(args: VoiceCallArgs): Promise<VoiceCall
     await db.channel
       .update({ where: { id: ch.id }, data: { usageCount: { increment: 1 }, lastUsedAt: new Date() } })
       .catch(() => {});
+    await bumpChannelUsage(ch.id, Date.now(), args.tenantId).catch(() => {}); // LEAST_USED 的近期用量
 
     if (r.ok) {
       return { ok: true, callId: call?.id, providerCallId: r.providerCallId, status: "RINGING", info: r.info };

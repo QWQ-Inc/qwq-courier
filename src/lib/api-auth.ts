@@ -13,9 +13,12 @@ type ApiKeyRow = NonNullable<Awaited<ReturnType<typeof prisma.apiKey.findUnique>
 /** 已鉴权的密钥：附带其所属租户（所有业务查询都必须按 key.tenantId 过滤，见 keyDb） */
 export type AuthedKey = ApiKeyRow & { tenant: TenantRow };
 
+/** 鉴权失败的平台错误码（见 API.md §9）：unauthorized 401 / ip_not_allowed 403 / tenant_suspended 403 / rate_limited 429 */
+export type ApiAuthCode = "unauthorized" | "ip_not_allowed" | "tenant_suspended" | "rate_limited" | "forbidden";
+
 export type ApiAuthResult =
   | { ok: true; key: AuthedKey }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; code: ApiAuthCode; retryAfterSec?: number };
 
 /** 密钥所属租户的作用域数据访问（自动注入 tenantId） */
 export function keyDb(key: { tenantId: string }): TenantDb {
@@ -92,25 +95,25 @@ export function keyAllowsMethod(
 /** 校验请求头里的 Bearer API 密钥 */
 export async function authenticateApiKey(req: Request): Promise<ApiAuthResult> {
   const raw = extractBearer(req);
-  if (!raw) return { ok: false, status: 401, error: "缺少 API 密钥 / missing API key" };
+  if (!raw) return { ok: false, status: 401, code: "unauthorized", error: "缺少 API 密钥 / missing API key" };
   return authenticateRawKey(raw, req);
 }
 
 /** 按原始密钥字符串校验（供兼容端点用，密钥来自 URL/body 而非 Bearer 头） */
 export async function authenticateRawKey(raw: string, req: Request): Promise<ApiAuthResult> {
-  if (!raw) return { ok: false, status: 401, error: "缺少 API 密钥 / missing API key" };
+  if (!raw) return { ok: false, status: 401, code: "unauthorized", error: "缺少 API 密钥 / missing API key" };
 
   // tenant: global —— 密钥按全局唯一哈希定位，随后以其 tenantId 确定租户
   const row = await prisma.apiKey.findUnique({ where: { keyHash: hashApiKey(raw) } });
   if (!row || !row.enabled) {
-    return { ok: false, status: 401, error: "无效或已停用的密钥 / invalid or disabled key" };
+    return { ok: false, status: 401, code: "unauthorized", error: "无效或已停用的密钥 / invalid or disabled key" };
   }
   const tenant = await getTenant(row.tenantId);
   if (!tenant) {
-    return { ok: false, status: 401, error: "无效或已停用的密钥 / invalid or disabled key" };
+    return { ok: false, status: 401, code: "unauthorized", error: "无效或已停用的密钥 / invalid or disabled key" };
   }
   if (tenant.status !== "ACTIVE") {
-    return { ok: false, status: 403, error: "租户已暂停 / tenant suspended" };
+    return { ok: false, status: 403, code: "tenant_suspended", error: "租户已暂停 / tenant suspended" };
   }
   const key: AuthedKey = { ...row, tenant };
 
@@ -125,7 +128,12 @@ export async function authenticateRawKey(raw: string, req: Request): Promise<Api
     if (allowed.length > 0) {
       const ip = getClientIp(req);
       if (!ip || !allowed.includes(ip)) {
-        return { ok: false, status: 403, error: `IP 不在白名单 / IP not allowed: ${ip ?? "unknown"}` };
+        return {
+          ok: false,
+          status: 403,
+          code: "ip_not_allowed",
+          error: `IP 不在白名单 / IP not allowed: ${ip ?? "unknown"}`,
+        };
       }
     }
   }
@@ -137,10 +145,22 @@ export async function authenticateRawKey(raw: string, req: Request): Promise<Api
       return {
         ok: false,
         status: 429,
+        code: "rate_limited",
         error: `超出测试密钥限速（每分钟 ${limit} 次）/ rate limit exceeded (${limit}/min)`,
+        retryAfterSec: Math.max(1, 60 - new Date().getSeconds()),
       };
     }
   }
 
   return { ok: true, key };
+}
+
+/** 鉴权失败 → 统一 JSON 响应 { success:false, code, error }（429 带 Retry-After） */
+export function authErrorResponse(auth: { status: number; error: string; code?: string; retryAfterSec?: number }) {
+  const headers: Record<string, string> = {};
+  if (auth.retryAfterSec) headers["Retry-After"] = String(auth.retryAfterSec);
+  return Response.json(
+    { success: false, code: auth.code ?? (auth.status === 401 ? "unauthorized" : "forbidden"), error: auth.error },
+    { status: auth.status, headers },
+  );
 }

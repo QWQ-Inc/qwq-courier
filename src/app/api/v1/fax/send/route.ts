@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticateApiKey, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
 import { sendFax } from "@/lib/comm/fax";
 import type { FaxDocument } from "@/lib/comm/types";
 
@@ -8,7 +8,7 @@ import type { FaxDocument } from "@/lib/comm/types";
 //  - multipart/form-data：file(文档) + group|channel + to + from?
 export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const key = auth.key;
   if (!keyAllowsMethod(key, "FAX")) {
     return NextResponse.json({ success: false, error: "密钥无 FAX 权限 / key not allowed for FAX" }, { status: 403 });

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticateIamKey } from "@/lib/api-auth";
+import { authenticateIamKey, authErrorResponse } from "@/lib/api-auth";
 import type { IamScope } from "@/lib/iam-core";
 import { getIamUser, updateIamUser, deleteIamUser } from "@/lib/iam-core";
 
@@ -17,7 +17,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Ctx) {
   const auth = await authenticateIamKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const { id } = await params;
   const r = await getIamUser(scopeOf(auth), id);
   if (!r.ok) return NextResponse.json({ success: false, error: r.error }, { status: r.status });
@@ -26,7 +26,7 @@ export async function GET(req: Request, { params }: Ctx) {
 
 export async function PATCH(req: Request, { params }: Ctx) {
   const auth = await authenticateIamKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const { id } = await params;
 
   let body: Record<string, unknown>;
@@ -56,7 +56,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
 export async function DELETE(req: Request, { params }: Ctx) {
   const auth = await authenticateIamKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const { id } = await params;
   const r = await deleteIamUser(scopeOf(auth), id);
   if (!r.ok) return NextResponse.json({ success: false, error: r.error }, { status: r.status });

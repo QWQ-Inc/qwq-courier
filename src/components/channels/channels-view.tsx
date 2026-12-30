@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Plus, Pencil, Trash2, Power, Boxes, ScrollText } from "lucide-react";
+import { Plus, Pencil, Trash2, Power, Boxes, ScrollText, RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n-provider";
 import {
   providerLabel,
@@ -17,6 +17,7 @@ import {
   setGroupEnabledAction,
   deleteChannelAction,
   setChannelEnabledAction,
+  refreshChannelQuotaAction,
 } from "@/lib/actions/channels";
 import {
   NewFolderButton,
@@ -34,8 +35,55 @@ export type ChannelDTO = {
   enabled: boolean;
   weight: number;
   rateLimitPerMin: number | null;
+  priority?: number;
+  receiptPath?: string;
+  quota?: QuotaDTO | null;
   folderId?: string | null;
 };
+/** 上游额度快照（仅支持额度查询的服务商有） */
+export type QuotaDTO = {
+  status: string;
+  remaining: number | null;
+  limit: number | null;
+  unit: string | null;
+  label: string | null;
+  error: string | null;
+  fetchedAt: string | null;
+};
+
+const QUOTA_TONE: Record<string, string> = {
+  ok: "text-emerald-600",
+  low: "text-amber-600",
+  exhausted: "text-red-600",
+  paused: "text-red-600",
+  error: "text-slate-500",
+  unknown: "text-slate-400",
+};
+
+/** 渠道行里的一行上游额度：状态 · 剩余/总量 · 同步时间 · 刷新 */
+function QuotaLine({ channelId, q }: { channelId: string; q: QuotaDTO }) {
+  const { dict, locale } = useI18n();
+  const c = dict.channels;
+  const st = (c.quotaStatus as Record<string, string>)[q.status] ?? q.status;
+  const amount =
+    q.remaining === null ? "" : `${q.remaining}${q.limit ? ` / ${q.limit}` : ""} ${q.unit ?? ""}`.trim();
+  return (
+    <div className="mt-0.5 flex items-center gap-1 pl-3.5 text-xs text-slate-400" title={q.error ?? q.label ?? ""}>
+      <span className={`font-medium ${QUOTA_TONE[q.status] ?? ""}`}>{st}</span>
+      {amount && <span>· {c.quotaRemaining} {amount}</span>}
+      {/* 时间按浏览器时区显示，服务端渲染的时区可能不同：抑制该处的水合差异提示 */}
+      <span suppressHydrationWarning>
+        · {q.fetchedAt ? `${c.quotaSynced} ${new Date(q.fetchedAt).toLocaleString(locale === "zh" ? "zh-CN" : "en-US")}` : c.quotaNever}
+      </span>
+      <form action={refreshChannelQuotaAction} className="inline">
+        <input type="hidden" name="id" value={channelId} />
+        <button type="submit" title={c.quotaRefresh} className="rounded p-0.5 hover:bg-slate-200 hover:text-slate-600">
+          <RefreshCw className="h-3 w-3" />
+        </button>
+      </form>
+    </div>
+  );
+}
 export type GroupDTO = {
   id: string;
   method: string;
@@ -226,9 +274,11 @@ function GroupCard({
         </div>
         <div className="mt-0.5 pl-3.5 text-xs text-slate-400">
           {providerLabel(ch.provider, locale)} · {c.weight} {ch.weight}
+          {group.strategy === "PRIORITY" ? ` · ${c.priority} ${ch.priority ?? 0}` : ""}
           {ch.rateLimitPerMin ? ` · ${ch.rateLimitPerMin} ${dict.apiKeys.perMin}` : ""}
           {!ch.enabled ? ` · ${c.disabledTag}` : ""}
         </div>
+        {ch.quota && <QuotaLine channelId={ch.id} q={ch.quota} />}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <MoveToFolderSelect

@@ -24,6 +24,8 @@ type ChannelEdit = {
   name: string;
   weight: number;
   rateLimitPerMin: number | null;
+  priority?: number;
+  receiptPath?: string;
   config: string;
 };
 
@@ -56,6 +58,7 @@ export function ChannelDialog({
     name: edit?.name ?? "",
     weight: String(edit?.weight ?? 1),
     rateLimitPerMin: edit?.rateLimitPerMin ? String(edit.rateLimitPerMin) : "",
+    priority: String(edit?.priority ?? 0),
   });
   // 各服务商的参数值（受控，报错不丢）
   const [cfg, setCfg] = useState<Record<string, string>>(() => parseConfig(edit?.config));
@@ -200,6 +203,21 @@ export function ChannelDialog({
             className={inputCls}
           />
         </Field>
+
+        <Field label={c.priority} help={c.priorityHelp}>
+          <input name="priority" type="number" {...bind("priority")} className={inputCls} />
+        </Field>
+
+        {edit?.receiptPath && (
+          <Field label={c.receiptUrl} help={c.receiptUrlHelp}>
+            <input
+              readOnly
+              value={(typeof window !== "undefined" ? window.location.origin : "") + edit.receiptPath}
+              onFocus={(e) => e.currentTarget.select()}
+              className={inputCls}
+            />
+          </Field>
+        )}
 
         <div className="border-t border-slate-100 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
           {c.credentials}

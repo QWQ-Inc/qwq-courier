@@ -45,9 +45,16 @@ export async function makeKey(opts: {
 export async function call(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 各路由的 params 类型不同
   handler: (req: Request, ctx: any) => Promise<Response>,
-  opts: { method?: string; path?: string; key?: string; body?: unknown; params?: Record<string, string> } = {},
+  opts: {
+    method?: string;
+    path?: string;
+    key?: string;
+    body?: unknown;
+    params?: Record<string, string>;
+    headers?: Record<string, string>;
+  } = {},
 ) {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+  const headers: Record<string, string> = { "content-type": "application/json", ...(opts.headers ?? {}) };
   if (opts.key) headers.authorization = `Bearer ${opts.key}`;
   const req = new Request(BASE + (opts.path ?? "/"), {
     method: opts.method ?? "GET",
@@ -62,7 +69,7 @@ export async function call(
   } catch {
     json = { raw: text };
   }
-  return { status: res.status, json: json as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  return { status: res.status, headers: res.headers, json: json as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
 /** 拦截 fetch：记录 Webhook 渠道实际请求的地址，回 200 */

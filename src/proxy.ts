@@ -15,6 +15,7 @@ const PUBLIC_PREFIXES = [
   "/api/compat",
   "/api/fax", // 传真入站 webhook（由驱动按 HMAC/签名验签，不走会话）
   "/api/voice", // 语音入站 webhook（由驱动按 HMAC/签名验签，不走会话）
+  "/api/receipts", // 服务商送达回执（每渠道回执令牌校验，不走会话）
 ];
 
 // Next.js 16 把 middleware 改名为 proxy（同样的 API）

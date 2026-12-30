@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { authenticateApiKey, keyAllowsMethod, keyDb } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyAllowsMethod, keyDb } from "@/lib/api-auth";
 
 // 读取分组（只读）：只列当前密钥有权限的 method 下、已启用的分组。不返回渠道明细/凭证。
 export async function GET(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const key = auth.key;
 
   const rows = await keyDb(key).channelGroup.findMany({
