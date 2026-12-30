@@ -73,7 +73,7 @@ const QUOTA_TONE: Record<string, BadgeTone> = {
 
 /** 渠道行里的一行上游额度：状态徽标 · 剩余/总量 · 同步时间 · 刷新 */
 function QuotaLine({ channelId, q }: { channelId: string; q: QuotaDTO }) {
-  const { dict } = useI18n();
+  const { dict, locale } = useI18n();
   const c = dict.channels;
   const st = (c.quotaStatus as Record<string, string>)[q.status] ?? q.status;
   const amount =
@@ -81,9 +81,12 @@ function QuotaLine({ channelId, q }: { channelId: string; q: QuotaDTO }) {
   return (
     <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-slate-400" title={q.error ?? q.label ?? ""}>
       <Badge tone={QUOTA_TONE[q.status] ?? "neutral"}>{st}</Badge>
-      <span className="truncate">
+      {/* 时间按浏览器时区显示，服务端渲染的时区可能不同：抑制该处的水合差异提示 */}
+      <span className="truncate" suppressHydrationWarning>
         {amount ? `${q.label ?? c.quotaRemaining} ${amount} · ` : ""}
-        {q.fetchedAt ? `${c.quotaSynced} ${new Date(q.fetchedAt).toLocaleString()}` : c.quotaNever}
+        {q.fetchedAt
+          ? `${c.quotaSynced} ${new Date(q.fetchedAt).toLocaleString(locale === "zh" ? "zh-CN" : "en-US")}`
+          : c.quotaNever}
       </span>
       <form action={refreshChannelQuotaAction} className="flex">
         <input type="hidden" name="id" value={channelId} />
