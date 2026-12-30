@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Plus, Pencil, Trash2, Boxes, ScrollText } from "lucide-react";
+import { Plus, Pencil, Trash2, Boxes, ScrollText, RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n-provider";
 import {
   providerLabel,
@@ -20,6 +20,7 @@ import {
   updateGroupAction,
   deleteChannelAction,
   setChannelEnabledAction,
+  refreshChannelQuotaAction,
 } from "@/lib/actions/channels";
 import {
   NewFolderButton,
@@ -32,7 +33,7 @@ import { SegmentedControl } from "../ui/segmented";
 import { SectionHead } from "../ui/section-head";
 import { EmptyState } from "../ui/empty-state";
 import { Switch } from "../ui/switch";
-import { Badge } from "../ui/badge";
+import { Badge, type BadgeTone } from "../ui/badge";
 import { PickIcon } from "../ui/pick-card";
 import { btnCls, iconBtnCls } from "../ui/button";
 import { MethodMark, ProviderMark } from "../method-mark";
@@ -45,8 +46,59 @@ export type ChannelDTO = {
   enabled: boolean;
   weight: number;
   rateLimitPerMin: number | null;
+  priority?: number;
+  receiptPath?: string;
+  quota?: QuotaDTO | null;
   folderId?: string | null;
 };
+/** 上游额度快照（仅支持额度查询的服务商有） */
+export type QuotaDTO = {
+  status: string;
+  remaining: number | null;
+  limit: number | null;
+  unit: string | null;
+  label: string | null;
+  error: string | null;
+  fetchedAt: string | null;
+};
+
+const QUOTA_TONE: Record<string, BadgeTone> = {
+  ok: "ok",
+  low: "warn",
+  exhausted: "danger",
+  paused: "danger",
+  error: "neutral",
+  unknown: "neutral",
+};
+
+/** 渠道行里的一行上游额度：状态徽标 · 剩余/总量 · 同步时间 · 刷新 */
+function QuotaLine({ channelId, q }: { channelId: string; q: QuotaDTO }) {
+  const { dict } = useI18n();
+  const c = dict.channels;
+  const st = (c.quotaStatus as Record<string, string>)[q.status] ?? q.status;
+  const amount =
+    q.remaining === null ? "" : `${q.remaining}${q.limit ? ` / ${q.limit}` : ""} ${q.unit ?? ""}`.trim();
+  return (
+    <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-slate-400" title={q.error ?? q.label ?? ""}>
+      <Badge tone={QUOTA_TONE[q.status] ?? "neutral"}>{st}</Badge>
+      <span className="truncate">
+        {amount ? `${q.label ?? c.quotaRemaining} ${amount} · ` : ""}
+        {q.fetchedAt ? `${c.quotaSynced} ${new Date(q.fetchedAt).toLocaleString()}` : c.quotaNever}
+      </span>
+      <form action={refreshChannelQuotaAction} className="flex">
+        <input type="hidden" name="id" value={channelId} />
+        <button
+          type="submit"
+          title={c.quotaRefresh}
+          aria-label={c.quotaRefresh}
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition hover:bg-slate-50 hover:text-slate-700"
+        >
+          <RefreshCw className="h-3 w-3" />
+        </button>
+      </form>
+    </span>
+  );
+}
 export type GroupDTO = {
   id: string;
   method: string;
@@ -254,9 +306,11 @@ function GroupCard({
         <strong className="truncate font-semibold text-slate-900">{ch.name}</strong>
         <span className="truncate text-xs text-slate-400">
           {providerLabel(ch.provider, locale)} · {c.weight} {ch.weight}
+          {group.strategy === "PRIORITY" ? ` · ${c.priority} ${ch.priority ?? 0}` : ""}
           {ch.rateLimitPerMin ? ` · ${ch.rateLimitPerMin} ${dict.apiKeys.perMin}` : ""}
           {!ch.enabled ? ` · ${c.disabledTag}` : ""}
         </span>
+        {ch.quota && <QuotaLine channelId={ch.id} q={ch.quota} />}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <MoveToFolderSelect kind="CHANNEL" itemId={ch.id} currentFolderId={ch.folderId} folders={channelFolders} />

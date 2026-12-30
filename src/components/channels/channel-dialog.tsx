@@ -29,6 +29,8 @@ type ChannelEdit = {
   name: string;
   weight: number;
   rateLimitPerMin: number | null;
+  priority?: number;
+  receiptPath?: string;
   config: string;
 };
 
@@ -65,6 +67,7 @@ export function ChannelDialog({
     name: edit?.name ?? "",
     weight: String(edit?.weight ?? 1),
     rateLimitPerMin: edit?.rateLimitPerMin ? String(edit.rateLimitPerMin) : "",
+    priority: String(edit?.priority ?? 0),
   });
   // 各服务商的参数值（受控，报错不丢）
   const [cfg, setCfg] = useState<Record<string, string>>(() => parseConfig(edit?.config));
@@ -212,7 +215,7 @@ export function ChannelDialog({
             <input name="name" {...bind("name")} placeholder={c.channelNamePlaceholder} className={inputCls} />
           </Field>
 
-          <FormRow>
+          <FormRow cols={3}>
             <Field label={c.weight} help={c.weightHelp}>
               <input name="weight" type="number" min={1} {...bind("weight")} className={inputCls} />
             </Field>
@@ -226,7 +229,13 @@ export function ChannelDialog({
                 className={inputCls}
               />
             </Field>
+
+            <Field label={c.priority} help={c.priorityHelp}>
+              <input name="priority" type="number" min={0} {...bind("priority")} className={inputCls} />
+            </Field>
           </FormRow>
+
+          {edit?.receiptPath && <ReceiptUrlField path={edit.receiptPath} label={c.receiptUrl} help={c.receiptUrlHelp} />}
 
           <FormSection title={c.credentials} />
 
@@ -370,5 +379,31 @@ export function ChannelDialog({
         </form>
       )}
     </Modal>
+  );
+}
+
+/** 送达回执地址（只读 + 一键复制）：管理员复制到服务商控制台的「状态报告 / 回执推送」 */
+function ReceiptUrlField({ path, label, help }: { path: string; label: string; help: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = (typeof window !== "undefined" ? window.location.origin : "") + path;
+  return (
+    <Field label={label} help={help}>
+      <div className="flex gap-2">
+        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className={`${inputCls} font-mono text-xs`} />
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(url).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+          className={btnCls("secondary")}
+          aria-label={label}
+        >
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+        </button>
+      </div>
+    </Field>
   );
 }

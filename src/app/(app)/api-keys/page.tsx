@@ -1,13 +1,12 @@
 import { headers } from "next/headers";
-import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
-import { requireFeature } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { getDefaultTestRateLimit } from "@/lib/settings";
 import { PageHeader } from "@/components/page-header";
 import { ApiKeysView, type KeyDTO } from "@/components/api-keys/api-keys-view";
 
 export default async function ApiKeysPage() {
-  const user = await requireFeature("apiKeys");
+  const { user, db } = await requireScope("apiKeys");
   const { dict } = await getI18n();
   const p = dict.pages.apiKeys;
   const canManageIam = user.role !== "IAM";
@@ -19,7 +18,7 @@ export default async function ApiKeysPage() {
 
   // IAM 子账号只看自己名下的密钥；OWNER/ADMIN 看全部
   const [rawKeys, defaultRateLimit] = await Promise.all([
-    prisma.apiKey.findMany({
+    db.apiKey.findMany({
       where: user.role === "IAM" ? { userId: user.id } : undefined,
       orderBy: { createdAt: "desc" },
     }),

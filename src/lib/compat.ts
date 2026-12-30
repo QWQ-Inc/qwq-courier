@@ -1,6 +1,5 @@
 import "server-only";
-import { prisma } from "@/lib/db";
-import { authenticateRawKey, keyAllowsMethod, getClientIp } from "@/lib/api-auth";
+import { authenticateRawKey, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
 import { dispatchByGroupCode } from "@/lib/dispatch/engine";
 
 // 兼容层：让别的推送系统（Server酱 / PushPlus / Bark / 通用）按各自格式把消息发进来。
@@ -69,7 +68,8 @@ export async function runCompat(
   if (!auth.ok) return { ok: false, status: auth.status, error: auth.error };
   const apiKey = auth.key;
 
-  const group = await prisma.channelGroup.findUnique({ where: { code: groupCode } });
+  // 分组按「密钥所属租户 + 编号」定位
+  const group = await keyDb(apiKey).channelGroup.findFirst({ where: { code: groupCode } });
   if (!group) return { ok: false, status: 404, error: `分组不存在: ${groupCode}` };
   if (!group.enabled) return { ok: false, status: 400, error: `分组已停用: ${groupCode}` };
   if (!keyAllowsMethod(apiKey, group.method)) {
@@ -84,7 +84,14 @@ export async function runCompat(
   const r = await dispatchByGroupCode(
     group.code,
     { to: msg.to, subject: title || undefined, content },
-    { source: "API", apiKeyId: apiKey.id, requestIp: getClientIp(req) ?? undefined },
+    {
+      tenantId: apiKey.tenantId,
+      source: "API",
+      apiKeyId: apiKey.id,
+      requestIp: getClientIp(req) ?? undefined,
+      // 受租户限速 / 月配额约束（受理即计数，最终失败退还）
+      budgetTenant: apiKey.tenant,
+    },
   );
-  return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 502), error: r.error, channelId: r.channelId };
+  return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 503), error: r.error, channelId: r.channelId };
 }

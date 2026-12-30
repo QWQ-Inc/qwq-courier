@@ -15,6 +15,7 @@ import {
   ScrollText,
   Printer,
   Phone,
+  Building2,
   type LucideIcon,
 } from "lucide-react";
 import { logoutAction } from "@/lib/actions/auth";
@@ -24,6 +25,7 @@ import { ThemeToggle } from "./theme-toggle";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import type { RoleKey } from "@/lib/constants";
 import { canAccessFeature } from "@/lib/permissions";
+import type { TenantLimits } from "@/lib/tenancy/shared";
 
 type NavKey = keyof Dictionary["nav"];
 
@@ -53,6 +55,7 @@ const NAV: {
     titleKey: "account",
     items: [
       { href: "/system", key: "system", icon: SlidersHorizontal },
+      { href: "/tenants", key: "tenants", icon: Building2 },
       { href: "/settings", key: "settings", icon: Settings },
     ],
   },
@@ -62,10 +65,15 @@ export function Sidebar({
   userName,
   role,
   permissions,
+  tenantId,
+  limits,
 }: {
   userName: string;
   role: string;
   permissions: string;
+  /** 用户所属租户与当前租户限制（多租户；缺省视为默认租户、不限） */
+  tenantId?: string;
+  limits?: TenantLimits;
 }) {
   const { dict } = useI18n();
   const nav = dict.nav;
@@ -90,7 +98,7 @@ export function Sidebar({
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
         {NAV.map((g) => {
           const items = g.items.filter((item) =>
-            canAccessFeature({ role, permissions }, item.key),
+            canAccessFeature({ role, permissions, tenantId, limits }, item.key),
           );
           if (items.length === 0) return null;
           return (

@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
+import type { TenantDb } from "@/lib/tenancy/db";
 import { logOperation } from "@/lib/audit";
 import { canAccessFeature } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
@@ -23,13 +23,13 @@ function isKind(v: string): v is FolderKind {
 }
 
 /** 给某个归类对象设置 folderId（null 表示移出文件夹） */
-async function setItemFolder(kind: FolderKind, itemId: string, folderId: string | null) {
+async function setItemFolder(db: TenantDb, kind: FolderKind, itemId: string, folderId: string | null) {
   if (kind === "GROUP") {
-    await prisma.channelGroup.update({ where: { id: itemId }, data: { folderId } });
+    await db.channelGroup.update({ where: { id: itemId }, data: { folderId } });
   } else if (kind === "TEMPLATE") {
-    await prisma.template.update({ where: { id: itemId }, data: { folderId } });
+    await db.template.update({ where: { id: itemId }, data: { folderId } });
   } else {
-    await prisma.channel.update({ where: { id: itemId }, data: { folderId } });
+    await db.channel.update({ where: { id: itemId }, data: { folderId } });
   }
 }
 
@@ -38,7 +38,7 @@ export async function createFolderAction(
   name: string,
   scopeId?: string,
 ): Promise<FolderResult> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).folders;
   if (!isKind(kind)) return { error: t.errKind };
   if (!canAccessFeature(user, KIND_META[kind].feature)) return { error: t.errNoPerm };
@@ -47,22 +47,22 @@ export async function createFolderAction(
   // 只有 CHANNEL 文件夹归属某个分组
   const scope = kind === "CHANNEL" ? (scopeId || null) : null;
 
-  const f = await prisma.folder.create({ data: { kind, name: trimmed, scopeId: scope } });
+  const f = await db.folder.create({ data: { kind, name: trimmed, scopeId: scope } });
   await logOperation(user, "folder.create", `${kind}:${trimmed}`);
   revalidatePath(KIND_META[kind].path);
   return { ok: true, id: f.id };
 }
 
 export async function renameFolderAction(id: string, name: string): Promise<FolderResult> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).folders;
-  const folder = await prisma.folder.findUnique({ where: { id } });
+  const folder = await db.folder.findUnique({ where: { id } });
   if (!folder || !isKind(folder.kind)) return { error: t.errKind };
   if (!canAccessFeature(user, KIND_META[folder.kind].feature)) return { error: t.errNoPerm };
   const trimmed = name.trim();
   if (!trimmed) return { error: t.errName };
 
-  await prisma.folder.update({ where: { id }, data: { name: trimmed } });
+  await db.folder.update({ where: { id }, data: { name: trimmed } });
   await logOperation(user, "folder.update", `${folder.kind}:${trimmed}`);
   revalidatePath(KIND_META[folder.kind].path);
   return { ok: true };
@@ -70,21 +70,21 @@ export async function renameFolderAction(id: string, name: string): Promise<Fold
 
 /** 删除文件夹：把其中的项移出到「未分类」，仅删文件夹本身，不删项 */
 export async function deleteFolderAction(id: string): Promise<FolderResult> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).folders;
-  const folder = await prisma.folder.findUnique({ where: { id } });
+  const folder = await db.folder.findUnique({ where: { id } });
   if (!folder || !isKind(folder.kind)) return { error: t.errKind };
   const kind = folder.kind;
   if (!canAccessFeature(user, KIND_META[kind].feature)) return { error: t.errNoPerm };
 
   if (kind === "GROUP") {
-    await prisma.channelGroup.updateMany({ where: { folderId: id }, data: { folderId: null } });
+    await db.channelGroup.updateMany({ where: { folderId: id }, data: { folderId: null } });
   } else if (kind === "TEMPLATE") {
-    await prisma.template.updateMany({ where: { folderId: id }, data: { folderId: null } });
+    await db.template.updateMany({ where: { folderId: id }, data: { folderId: null } });
   } else {
-    await prisma.channel.updateMany({ where: { folderId: id }, data: { folderId: null } });
+    await db.channel.updateMany({ where: { folderId: id }, data: { folderId: null } });
   }
-  await prisma.folder.delete({ where: { id } });
+  await db.folder.delete({ where: { id } });
   await logOperation(user, "folder.delete", `${kind}:${folder.name}`);
   revalidatePath(KIND_META[kind].path);
   return { ok: true };
@@ -96,16 +96,16 @@ export async function moveToFolderAction(
   itemId: string,
   folderId?: string,
 ): Promise<FolderResult> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).folders;
   if (!isKind(kind)) return { error: t.errKind };
   if (!canAccessFeature(user, KIND_META[kind].feature)) return { error: t.errNoPerm };
   if (!itemId) return { error: t.errKind };
 
-  const target = folderId ? await prisma.folder.findUnique({ where: { id: folderId } }) : null;
+  const target = folderId ? await db.folder.findUnique({ where: { id: folderId } }) : null;
   if (folderId && (!target || target.kind !== kind)) return { error: t.errKind };
 
-  await setItemFolder(kind, itemId, folderId || null);
+  await setItemFolder(db, kind, itemId, folderId || null);
   revalidatePath(KIND_META[kind].path);
   return { ok: true };
 }

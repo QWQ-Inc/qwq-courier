@@ -1,8 +1,9 @@
-import { prisma } from "@/lib/db";
+import { requireScope } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Notice } from "@/components/ui/notice";
 import { MethodMark } from "@/components/method-mark";
 import type { MethodKey } from "@/lib/constants";
 import {
@@ -47,6 +48,7 @@ function StatCard({
 }
 
 export default async function DashboardPage() {
+  const { db } = await requireScope(); // 统计只看当前租户
   const { locale, dict } = await getI18n();
   const d = dict.dashboard;
 
@@ -63,19 +65,23 @@ export default async function DashboardPage() {
     templateCount,
     keyCount,
   ] = await Promise.all([
-    prisma.callLog.count({ where: { createdAt: { gte: start } } }),
-    prisma.callLog.count({ where: { createdAt: { gte: start }, status: "SUCCESS" } }),
-    prisma.callLog.count({ where: { createdAt: { gte: start }, status: "FAILED" } }),
-    prisma.callLog.groupBy({
+    db.callLog.count({ where: { createdAt: { gte: start } } }),
+    db.callLog.count({ where: { createdAt: { gte: start }, status: "SUCCESS" } }),
+    db.callLog.count({ where: { createdAt: { gte: start }, status: "FAILED" } }),
+    db.callLog.groupBy({
       by: ["method"],
       where: { createdAt: { gte: start } },
       _count: { _all: true },
     }),
-    prisma.channel.count(),
-    prisma.channelGroup.count(),
-    prisma.template.count(),
-    prisma.apiKey.count(),
+    db.channel.count(),
+    db.channelGroup.count(),
+    db.template.count(),
+    db.apiKey.count(),
   ]);
+  // 上游额度告警（偏低 / 用尽 / 暂停）
+  const quotaAlertCount = await db.channelQuota
+    .count({ where: { status: { in: ["low", "exhausted", "paused"] } } })
+    .catch(() => 0);
 
   const methodStats = byMethodRaw
     .map((m) => ({ method: m.method as MethodKey, count: m._count._all }))
@@ -87,6 +93,10 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader title={d.title} description={interpolate(d.subtitle, { date: dateStr })} />
+
+      {quotaAlertCount > 0 && (
+        <Notice href="/channels">{interpolate(dict.channels.quotaHomeNotice, { n: String(quotaAlertCount) })}</Notice>
+      )}
 
       {/* 核心指标 */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

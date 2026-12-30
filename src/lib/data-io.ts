@@ -1,5 +1,10 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { DEFAULT_TENANT_ID } from "@/lib/tenancy/shared";
+import { ensureDefaultTenant } from "@/lib/tenancy/tenants";
+
+// tenant: global —— 数据迁移是实例级操作（仅实例管理员），按设计跨全部租户导出/导入；
+// 每行自带 tenantId，导入后仍归属原租户。
 
 // 全站数据导入导出（迁移/备份）。
 // ⚠️ 导出内容含渠道凭证、API 密钥哈希、用户密码哈希等敏感数据，务必安全保管。
@@ -32,7 +37,8 @@ function reviveDates<T extends Record<string, unknown>>(row: T): T {
 
 /** 导出全站数据。includeLogs=false 时不含调用/操作日志（量大） */
 export async function exportAllData(includeLogs: boolean): Promise<ExportBundle> {
-  const [users, folders, groups, channels, templates, apiKeys, faxJobs, settings] = await Promise.all([
+  const [tenants, users, folders, groups, channels, templates, apiKeys, faxJobs, settings] = await Promise.all([
+    prisma.tenant.findMany(),
     prisma.user.findMany(),
     prisma.folder.findMany(),
     prisma.channelGroup.findMany(),
@@ -49,6 +55,7 @@ export async function exportAllData(includeLogs: boolean): Promise<ExportBundle>
   const safeSettings = settings.filter((s) => !excluded.has(s.key));
 
   const data: Record<string, unknown[]> = {
+    tenants,
     users,
     folders,
     channelGroups: groups,
@@ -136,6 +143,7 @@ export async function importAllData(
     await prisma.channelGroup.deleteMany({});
     await prisma.folder.deleteMany({});
     await prisma.user.deleteMany({});
+    await prisma.tenant.deleteMany({ where: { id: { not: DEFAULT_TENANT_ID } } });
     // 清空设置，但保留实例本地安全材料：主密钥若被删，重启后 bootstrap 会重新生成新密钥，
     // 导致所有受限密钥密文永久不可解、会话全失效（导出里本就不含这些键，删了也无从恢复）。
     await prisma.setting.deleteMany({ where: { key: { notIn: PROTECTED_SETTING_KEYS } } });
@@ -149,6 +157,20 @@ export async function importAllData(
     (r) =>
       prisma.setting
         .upsert({ where: { key: String(r.key) }, create: r as never, update: r as never })
+        .then(() => undefined),
+    imported,
+    skipped,
+  );
+
+  // 1.5) Tenants（旧版导出文件没有此项：数据的 tenantId 缺省即默认租户）
+  await ensureDefaultTenant();
+  await upsertRows(
+    "tenants",
+    rows(bundle, "tenants"),
+    "id",
+    (r) =>
+      prisma.tenant
+        .upsert({ where: { id: String(r.id) }, create: r as never, update: r as never })
         .then(() => undefined),
     imported,
     skipped,

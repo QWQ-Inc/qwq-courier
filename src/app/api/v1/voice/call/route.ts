@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
-import { authenticateApiKey, keyAllowsMethod, getClientIp } from "@/lib/api-auth";
+import { authenticateApiKey, authErrorResponse, keyAllowsMethod, getClientIp, keyDb } from "@/lib/api-auth";
 import { originateVoiceCall } from "@/lib/comm/voice";
 
 // 外部系统带 API 密钥发起 click-to-call：{ group | channel, to, from? }
 export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) return authErrorResponse(auth);
   const key = auth.key;
   if (!keyAllowsMethod(key, "VOICE")) {
     return NextResponse.json({ success: false, error: "密钥无 VOICE 权限 / key not allowed for VOICE" }, { status: 403 });
@@ -28,9 +27,9 @@ export async function POST(req: Request) {
   }
   if (!to) return NextResponse.json({ success: false, error: "缺少被叫号码 to / missing callee" }, { status: 400 });
 
-  await prisma.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+  await keyDb(key).apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
 
-  const r = await originateVoiceCall({ group, channelId, to, from, userExtension: "api", apiKeyId: key.id, requestIp: ip });
+  const r = await originateVoiceCall({ tenantId: key.tenantId, group, channelId, to, from, userExtension: "api", apiKeyId: key.id, requestIp: ip });
   if (!r.ok) return NextResponse.json({ success: false, error: r.error, detail: r.info }, { status: r.httpStatus ?? 502 });
   return NextResponse.json({ success: true, callId: r.callId, providerCallId: r.providerCallId, status: r.status });
 }

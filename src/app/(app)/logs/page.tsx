@@ -1,7 +1,6 @@
 import { Download, ScrollText, History, Activity } from "lucide-react";
-import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
-import { requireFeature } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { actionLabel } from "@/lib/audit-label";
 import { PageHeader } from "@/components/page-header";
 import { Tabs } from "@/components/ui/tabs";
@@ -19,7 +18,7 @@ export default async function LogsPage({
 }: {
   searchParams: Promise<{ group?: string; tab?: string }>;
 }) {
-  await requireFeature("logs");
+  const { db } = await requireScope("logs");
   const { locale, dict } = await getI18n();
   const p = dict.pages.logs;
   const d = dict.dashboard;
@@ -30,14 +29,14 @@ export default async function LogsPage({
   const tab = sp.tab === "ops" ? "ops" : "calls";
 
   const [calls, ops, groups] = await Promise.all([
-    prisma.callLog.findMany({
+    db.callLog.findMany({
       where: group ? { groupCode: group } : undefined,
       orderBy: { createdAt: "desc" },
       take: 30,
       include: { channel: true },
     }),
-    prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
-    prisma.channelGroup.findMany({ orderBy: { createdAt: "asc" } }),
+    db.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
+    db.channelGroup.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
 
   const fmt = (dt: Date) => dt.toLocaleString(locale === "zh" ? "zh-CN" : "en-US");

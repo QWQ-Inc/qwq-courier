@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { generateApiKey, encryptSecret } from "@/lib/hash";
 import { logOperation } from "@/lib/audit";
+import { getTenant } from "@/lib/tenancy/tenants";
+import { tenantDb } from "@/lib/tenancy/db";
+import { tenantLimitsOf } from "@/lib/tenancy/shared";
 import {
   getPublicBase,
   sha256hex,
@@ -39,6 +42,7 @@ export async function POST(req: Request) {
     return invalidGrant();
   }
 
+  // tenant: global —— 授权码按全局唯一哈希定位；密钥签发到授权码记录的租户
   const rec = await prisma.connectCode.findUnique({ where: { codeHash: sha256hex(input.code) } });
   if (!rec) return invalidGrant();
 
@@ -66,8 +70,18 @@ export async function POST(req: Request) {
     methods = [];
   }
 
+  // 防御：租户已被删除/暂停则拒绝签发
+  const tenant = await getTenant(rec.tenantId);
+  if (!tenant || tenant.status !== "ACTIVE") {
+    await invalidate();
+    return invalidGrant();
+  }
+  // 批准人自身受租户方式限制：密钥方式再按租户收敛一次
+  const tm = tenantLimitsOf(tenant).methods;
+  if (tm) methods = methods.filter((m) => tm.includes(m));
+
   const gen = generateApiKey("PRODUCTION");
-  const key = await prisma.apiKey.create({
+  const key = await tenantDb(rec.tenantId).apiKey.create({
     data: {
       userId: rec.approverId,
       name: rec.keyName,
@@ -91,6 +105,7 @@ export async function POST(req: Request) {
       approver,
       "apikey.create",
       `外部平台连接「${rec.clientName}」· 方式 ${methods.join("/") || "无"}`,
+      rec.tenantId,
     );
   }
 
@@ -98,6 +113,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     api_key: gen.raw,
     key_id: key.id,
+    tenant_id: rec.tenantId,
     scopes: methods,
     api_base: `${base}/api/v1`,
   });

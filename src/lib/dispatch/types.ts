@@ -11,7 +11,25 @@ export type DispatchPayload = {
   templateCode?: string;
 };
 
-export type SendResult = { ok: boolean; error?: string; info?: string };
+export type SendResult = {
+  ok: boolean;
+  error?: string;
+  info?: string;
+  /**
+   * 失败是否「对这条消息永久」：收件人无效、内容/模板被拒、签名未审核、黑名单等。
+   * true → 引擎立刻停止容灾，不再尝试其他渠道（换渠道也只会白白花钱）；
+   * false/缺省 → 视为临时故障（超时、5xx、服务商限流、该渠道凭证/配置问题），换下一个渠道 / 稍后重试。
+   * 未知错误一律按临时处理。
+   */
+  permanent?: boolean;
+  /** 服务商错误码（原样），便于排查与回执对账 */
+  code?: string;
+  /** 服务商侧消息 id（用于匹配送达回执） */
+  providerMessageId?: string;
+};
+
+/** 单次发送的附加选项：引擎用 signal 实现每次尝试的超时 / 整体截止时间 */
+export type SendOptions = { signal?: AbortSignal; timeoutMs?: number };
 
 /**
  * 把 {{变量}} 占位替换成实际值。

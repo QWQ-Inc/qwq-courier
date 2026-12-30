@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { tenantDb } from "@/lib/tenancy/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canUseMethod } from "@/lib/permissions";
 import { authenticateApiKey, extractBearer, keyAllowsMethod } from "@/lib/api-auth";
@@ -12,19 +12,22 @@ export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
 
   // 鉴权：优先 Bearer 密钥；否则后台会话
+  let tenantId: string;
   if (extractBearer(req)) {
     const auth = await authenticateApiKey(req);
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
     if (!keyAllowsMethod(auth.key, "FAX")) {
       return NextResponse.json({ error: "密钥无 FAX 权限" }, { status: 403 });
     }
+    tenantId = auth.key.tenantId;
   } else {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "未登录 / unauthorized" }, { status: 401 });
     if (!canUseMethod(user, "FAX")) return NextResponse.json({ error: "无 FAX 权限" }, { status: 403 });
+    tenantId = user.activeTenantId;
   }
 
-  const job = await prisma.faxJob.findUnique({ where: { id } });
+  const job = await tenantDb(tenantId).faxJob.findFirst({ where: { id } });
   if (!job || !job.mediaPath) return NextResponse.json({ error: "no media" }, { status: 404 });
 
   const buf = await readMedia(job.mediaPath);

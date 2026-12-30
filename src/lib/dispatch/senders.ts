@@ -3,10 +3,12 @@ import { createHmac } from "crypto";
 import {
   type ChannelConfig,
   type DispatchPayload,
+  type SendOptions,
   type SendResult,
   renderTemplate,
   mergedVars,
 } from "./types";
+import { dingtalkPermanent, feishuPermanent, networkFailure, permanentByHttpStatus } from "./classify";
 import { sendSmtp } from "./providers/smtp";
 import { sendZeaburEmail } from "./providers/zeabur";
 import { sendAliyunSms } from "./providers/aliyun-sms";
@@ -18,11 +20,11 @@ import { sendTelegram } from "./providers/telegram";
 import { sendPhoton } from "./providers/photon";
 import { assertPublicHttpUrl } from "./ssrf";
 
-export type { ChannelConfig, DispatchPayload, SendResult } from "./types";
+export type { ChannelConfig, DispatchPayload, SendOptions, SendResult } from "./types";
 export { renderTemplate } from "./types";
 
 // ---------- 自定义 Webhook ----------
-async function sendWebhook(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+async function sendWebhook(config: ChannelConfig, payload: DispatchPayload, opts: SendOptions = {}): Promise<SendResult> {
   const url = config.url;
   if (!url) return { ok: false, error: "缺少 Webhook 地址 / Missing webhook URL" };
   const ssrf = await assertPublicHttpUrl(url);
@@ -63,17 +65,35 @@ async function sendWebhook(config: ChannelConfig, payload: DispatchPayload): Pro
       body: method === "GET" ? undefined : body,
       cache: "no-store",
       redirect: "error", // 禁止经 3xx 跳转到内网，绕过 SSRF 预检
+      signal: opts.signal,
     });
     const text = await res.text().catch(() => "");
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, info: text.slice(0, 500) };
-    return { ok: true, info: `HTTP ${res.status} ${text.slice(0, 300)}`.trim() };
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: `HTTP ${res.status}`,
+        info: text.slice(0, 500),
+        code: String(res.status),
+        permanent: permanentByHttpStatus(res.status),
+      };
+    }
+    // 对端若在 JSON 响应里返回消息 id（id / messageId / message_id），记为服务商消息 id，便于用通用回执格式回报送达状态
+    let providerMessageId: string | undefined;
+    try {
+      const j = JSON.parse(text) as Record<string, unknown>;
+      const v = j?.messageId ?? j?.message_id ?? j?.id;
+      if (typeof v === "string" || typeof v === "number") providerMessageId = String(v).slice(0, 200);
+    } catch {
+      /* 非 JSON 响应 */
+    }
+    return { ok: true, info: `HTTP ${res.status} ${text.slice(0, 300)}`.trim(), providerMessageId };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }
 
 // ---------- 飞书自定义机器人 ----------
-async function sendFeishu(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+async function sendFeishu(config: ChannelConfig, payload: DispatchPayload, opts: SendOptions = {}): Promise<SendResult> {
   const url = config.webhook;
   if (!url) return { ok: false, error: "缺少飞书 Webhook / Missing Feishu webhook" };
   const ssrf = await assertPublicHttpUrl(url);
@@ -92,19 +112,26 @@ async function sendFeishu(config: ChannelConfig, payload: DispatchPayload): Prom
       body: JSON.stringify(body),
       cache: "no-store",
       redirect: "error",
+      signal: opts.signal,
     });
     const data = (await res.json().catch(() => null)) as { code?: number; msg?: string } | null;
     if (data && typeof data.code === "number" && data.code !== 0) {
-      return { ok: false, error: data.msg || `code ${data.code}` };
+      return {
+        ok: false,
+        error: data.msg || `code ${data.code}`,
+        code: String(data.code),
+        permanent: feishuPermanent(data.code, data.msg),
+      };
     }
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, code: String(res.status) };
     return { ok: true, info: JSON.stringify(data ?? {}) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }
 
 // ---------- 钉钉自定义机器人 ----------
-async function sendDingtalk(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+async function sendDingtalk(config: ChannelConfig, payload: DispatchPayload, opts: SendOptions = {}): Promise<SendResult> {
   let url = config.webhook;
   if (!url) return { ok: false, error: "缺少钉钉 Webhook / Missing DingTalk webhook" };
   const ssrf = await assertPublicHttpUrl(url);
@@ -124,18 +151,27 @@ async function sendDingtalk(config: ChannelConfig, payload: DispatchPayload): Pr
       body,
       cache: "no-store",
       redirect: "error",
+      signal: opts.signal,
     });
     const data = (await res.json().catch(() => null)) as { errcode?: number; errmsg?: string } | null;
     if (data && typeof data.errcode === "number" && data.errcode !== 0) {
-      return { ok: false, error: data.errmsg || `errcode ${data.errcode}` };
+      return {
+        ok: false,
+        error: data.errmsg || `errcode ${data.errcode}`,
+        code: String(data.errcode),
+        permanent: dingtalkPermanent(data.errcode, data.errmsg),
+      };
     }
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, code: String(res.status) };
     return { ok: true, info: JSON.stringify(data ?? {}) };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }
 
-export const SENDERS: Record<string, (config: ChannelConfig, payload: DispatchPayload) => Promise<SendResult>> = {
+export type Sender = (config: ChannelConfig, payload: DispatchPayload, opts?: SendOptions) => Promise<SendResult>;
+
+export const SENDERS: Record<string, Sender> = {
   WEBHOOK: sendWebhook,
   FEISHU: sendFeishu,
   DINGTALK: sendDingtalk,
@@ -154,8 +190,9 @@ export async function runSender(
   provider: string,
   config: ChannelConfig,
   payload: DispatchPayload,
+  opts: SendOptions = {},
 ): Promise<SendResult> {
   const fn = SENDERS[provider];
   if (!fn) return { ok: false, error: `未知渠道类型 ${provider}` };
-  return fn(config, payload);
+  return fn(config, payload, opts);
 }

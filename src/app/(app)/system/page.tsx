@@ -34,6 +34,7 @@ export default async function SystemPage() {
     callbackUrl: `${base}/api/auth/sso/callback`,
   };
 
+  // tenant: global —— 系统设置仅实例管理员可见，SSO 绑定按实例全局列出
   const bindings: SsoBindingRow[] = (
     await prisma.user.findMany({
       where: { ssoSubject: { not: null } },
