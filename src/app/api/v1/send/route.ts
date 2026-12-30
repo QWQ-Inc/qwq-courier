@@ -1,75 +1,101 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { authenticateApiKey, keyAllowsMethod, getClientIp } from "@/lib/api-auth";
+import { authenticateApiKey, getClientIp } from "@/lib/api-auth";
+import { handleSendRequest } from "@/lib/dispatch/send-service";
 import {
-  dispatchByGroupCode,
-  dispatchByTemplateCode,
-  type DispatchOutcome,
-} from "@/lib/dispatch/engine";
+  abandonIdempotent,
+  beginIdempotent,
+  completeIdempotent,
+  requestFingerprint,
+  validIdempotencyKey,
+} from "@/lib/dispatch/idempotency";
 
-function respond(r: DispatchOutcome) {
-  if (!r.ok) {
-    return NextResponse.json({ success: false, error: r.error, detail: r.info }, { status: r.status ?? 502 });
-  }
-  return NextResponse.json({ success: true, channelId: r.channelId, method: r.method, detail: r.info });
-}
+const AUTH_CODES: Record<number, string> = { 401: "unauthorized", 403: "ip_not_allowed", 429: "rate_limited" };
 
-// 公开发送接口：外部系统带 API 密钥调用
+// 公开发送接口：外部系统带 API 密钥调用。
+// 同步（默认）/ 异步（"async": true → 202）；支持 Idempotency-Key 头；支持多目标 targets[]。
 export async function POST(req: Request) {
   const auth = await authenticateApiKey(req);
-  if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { success: false, code: AUTH_CODES[auth.status] ?? "unauthorized", error: auth.error },
+      { status: auth.status },
+    );
+  }
   const key = auth.key;
   const ip = getClientIp(req) ?? undefined;
 
   let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
+    const parsed = (await req.json()) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    body = parsed as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ success: false, error: "请求体不是合法 JSON / invalid JSON body" }, { status: 400 });
+    return NextResponse.json(
+      { success: false, code: "invalid_json", error: "请求体不是合法 JSON / invalid JSON body" },
+      { status: 400 },
+    );
   }
-
-  const group = typeof body.group === "string" ? body.group : undefined;
-  const template = typeof body.template === "string" ? body.template : undefined;
-  const to = typeof body.to === "string" ? body.to : undefined;
-  const subject = typeof body.subject === "string" ? body.subject : undefined;
-  const content = typeof body.content === "string" ? body.content : "";
-  const templateCode = typeof body.templateCode === "string" ? body.templateCode : undefined;
-  const variables =
-    body.variables && typeof body.variables === "object"
-      ? (body.variables as Record<string, string>)
-      : {};
-
-  const payload = { to, subject, content, variables, templateCode };
 
   await prisma.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
 
-  if (template) {
-    const tpl = await prisma.template.findUnique({ where: { code: template } });
-    if (!tpl || !tpl.enabled) {
-      return NextResponse.json({ success: false, error: `模板不存在或已停用: ${template}` }, { status: 404 });
+  const idemKey = req.headers.get("idempotency-key")?.trim() || null;
+  if (idemKey !== null) {
+    if (!validIdempotencyKey(idemKey)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "invalid_idempotency_key",
+          error: "Idempotency-Key 须为 1–255 个可见 ASCII 字符",
+        },
+        { status: 400 },
+      );
     }
-    if (!keyAllowsMethod(key, tpl.method)) {
-      return NextResponse.json({ success: false, error: `密钥无 ${tpl.method} 权限` }, { status: 403 });
+    const begun = await beginIdempotent(key.id, idemKey, requestFingerprint(body));
+    if (begun.kind === "replay") {
+      return new NextResponse(begun.body, {
+        status: begun.status,
+        headers: { "Content-Type": "application/json", "Idempotent-Replayed": "true", "Idempotency-Key": idemKey },
+      });
     }
-    return respond(
-      await dispatchByTemplateCode(template, payload, { source: "API", apiKeyId: key.id, requestIp: ip }),
-    );
+    if (begun.kind === "mismatch") {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "idempotency_key_reused",
+          error: "同一个 Idempotency-Key 已用于不同的请求体 / key reused with a different body",
+        },
+        { status: 422 },
+      );
+    }
+    if (begun.kind === "in_progress") {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "idempotency_in_progress",
+          error: "相同 Idempotency-Key 的请求正在处理中，请稍后重试 / a request with this key is in progress",
+        },
+        { status: 409 },
+      );
+    }
   }
 
-  if (group) {
-    const g = await prisma.channelGroup.findUnique({ where: { code: group } });
-    if (!g) return NextResponse.json({ success: false, error: `分组不存在: ${group}` }, { status: 404 });
-    if (!keyAllowsMethod(key, g.method)) {
-      return NextResponse.json({ success: false, error: `密钥无 ${g.method} 权限` }, { status: 403 });
-    }
-    if (!content) return NextResponse.json({ success: false, error: "缺少 content" }, { status: 400 });
-    return respond(
-      await dispatchByGroupCode(group, payload, { source: "API", apiKeyId: key.id, requestIp: ip }),
-    );
+  let result;
+  try {
+    result = await handleSendRequest(key, body, { requestIp: ip, source: "API" });
+  } catch (e) {
+    if (idemKey) await abandonIdempotent(key.id, idemKey).catch(() => {});
+    throw e;
   }
 
-  return NextResponse.json(
-    { success: false, error: "必须提供 group（分组编号）或 template（模板编号）" },
-    { status: 400 },
-  );
+  const text = JSON.stringify(result.body);
+  if (idemKey) {
+    // 只记录「已受理（产生了消息）」的请求；发送前的参数/校验错误不占用该键，修正后可用同一键重试
+    if (result.created) await completeIdempotent(key.id, idemKey, result.status, text).catch(() => {});
+    else await abandonIdempotent(key.id, idemKey).catch(() => {});
+  }
+  return new NextResponse(text, {
+    status: result.status,
+    headers: { "Content-Type": "application/json", ...(idemKey ? { "Idempotency-Key": idemKey } : {}) },
+  });
 }

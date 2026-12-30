@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { selectChannelsForGroup } from "@/lib/dispatch/engine";
+import { bumpChannelUsage } from "@/lib/dispatch/counters";
 import { getDriver } from "./registry";
 import { resolveConfig } from "./credentials";
 import { saveMedia } from "./media";
@@ -98,6 +99,7 @@ export async function sendFax(args: FaxSendArgs): Promise<FaxSendOutcome> {
     await prisma.channel
       .update({ where: { id: ch.id }, data: { usageCount: { increment: 1 }, lastUsedAt: new Date() } })
       .catch(() => {});
+    await bumpChannelUsage(ch.id).catch(() => {}); // LEAST_USED 的近期用量
 
     if (r.ok) {
       return { ok: true, jobId: job?.id, providerJobId: r.providerJobId, status: r.status ?? "QUEUED", info: r.info };

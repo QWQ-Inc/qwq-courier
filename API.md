@@ -23,7 +23,10 @@
 13. [兼容其他推送系统（Server酱 / PushPlus / Bark / 通用）](#13-兼容其他推送系统server酱--pushplus--bark--通用)
 14. [IAM 子账号管理 API（外部平台）](#14-iam-子账号管理-api外部平台)
 15. [外部平台连接（一键连接 / 发现）](#15-外部平台连接一键连接--发现)
-16. [附录 A：qwq-sso 单点登录（管理员）](#附录-aqwq-sso-单点登录管理员)
+16. [传真（Fax）收发](#16-传真fax收发)
+17. [消息记录、送达回执与状态回调](#17-消息记录送达回执与状态回调)
+18. [渠道状态与上游额度](#18-渠道状态与上游额度)
+19. [附录 A：qwq-sso 单点登录（管理员）](#附录-aqwq-sso-单点登录管理员)
 
 ---
 
@@ -95,7 +98,10 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/v1/send` | 发送一条通知（文本类） |
+| POST | `/api/v1/send` | 发送通知（文本类）；支持异步、`Idempotency-Key`、多目标，见 [5.5–5.7](#55-同步与异步async) |
+| GET  | `/api/v1/messages` · `/api/v1/messages/:id` | 查询消息记录与送达状态，见 [第 17 节](#17-消息记录送达回执与状态回调) |
+| GET  | `/api/v1/channels/status` | 各分组渠道的启用状态与上游额度快照，见 [第 18 节](#18-渠道状态与上游额度) |
+| POST | `/api/receipts/:渠道id?token=…` | 服务商送达回执入口（配置到服务商控制台），见 [17.3](#173-服务商送达回执) |
 | POST | `/api/v1/fax/send` · `/api/fax/inbound/:id` · `GET /api/v1/fax/:id/media` | 传真收发，见 [第 16 节](#16-传真fax收发) |
 | GET  | `/api/v1/templates` | 列出当前密钥可见的所有模板 |
 | GET  | `/api/v1/templates?code=<编号>` | 查询单个模板及其变量骨架 |
@@ -134,9 +140,11 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 1. 认证密钥（401） →
 2. 生产密钥 IP 白名单（403）/ 测试密钥限速（429） →
 3. 解析 JSON（400） →
-4. `template` 分支：模板存在且启用（404）→ 密钥有该 method 权限（403）；
-   `group` 分支：分组存在（404）→ 密钥有该 method 权限（403）→ `content` 非空（400） →
-5. 进入分发引擎（容灾），全部渠道失败返回 502。
+4. `template` 分支：模板存在（404）且启用（409 `template_disabled`）→ 密钥有该 method 权限（403）；
+   `group` 分支：分组存在（404）且启用（409 `group_disabled`）→ 密钥有该 method 权限（403）→ `content` 非空（400） →
+5. 进入分发引擎（容灾）：永久失败（收件人无效 / 内容被拒等）返回 **422**；全部渠道临时失败 / 限速满 / 超过整体截止时间返回 **503**。
+
+多目标请求（`targets`）会**先把所有目标都校验一遍**，任何一个不合格整个请求拒绝（响应带 `targetIndex`），不会出现"发了一半"。
 
 ### 5.4 ⚠️ 三个"模板/分组"参数别搞混
 
@@ -152,6 +160,78 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 - `template` / `group` 是**平台内部的编号**，是你自己在后台起的短名字。
 - `templateCode` 是**服务商那边的模板 ID**，格式由服务商决定（火山是 `S1T_` 开头）。
 - 用 **`template`（平台模板）发送时，`templateCode` 会由该模板里存的"服务商模板ID"自动代入，你不用传**。只有用 `group` 直发短信时，才需要自己传 `templateCode`。
+
+### 5.5 同步与异步（`async`）
+
+| 模式 | 怎么用 | 行为 |
+|------|--------|------|
+| **同步**（默认） | 不传 `async` | 在本次请求里完成容灾发送并返回结果。整体有截止时间（默认 **15 秒**，`DISPATCH_SYNC_DEADLINE_MS`），不会因为每个渠道都慢而等上"渠道数 × 超时"；单个渠道单次超时默认 10 秒（`DISPATCH_ATTEMPT_TIMEOUT_MS`）。到点仍未发出返回 503 `deadline_exceeded`。 |
+| **异步** | `"async": true` | 立即返回 **202** `{"success":true,"messageId":"…","status":"queued"}`，后台队列发送。临时失败按**指数退避**自动重试（默认最多 6 轮、基础 5 秒、封顶 10 分钟、最长 24 小时，均可配置），永久失败立即判失败。结果用 [`GET /api/v1/messages/:id`](#17-消息记录送达回执与状态回调) 查询，或用 `callbackUrl` 接收回调。 |
+
+```bash
+curl -X POST https://<域名>/api/v1/send \
+  -H "Authorization: Bearer qwq_live_xxx" -H "Content-Type: application/json" \
+  -d '{"group":"sms-notice","to":"13800000000","templateCode":"SMS_123","variables":{"code":"8888"},
+       "async":true,"callbackUrl":"https://your.app/hooks/qwq"}'
+# → 202 {"success":true,"messageId":"cmy…","status":"queued"}
+```
+
+> 一"轮"= 按分组策略把渠道依次试一遍。每轮内仍是"前一个临时失败才换下一个，成功即止"。
+> 异步队列以数据库为载体，worker 随服务进程启动（`DISPATCH_WORKER=off` 可在某些副本上关闭）。
+> Postgres 多副本安全（认领用 compare-and-set）；SQLite 只能单副本运行（本就要求 replicas=1）。
+
+### 5.6 幂等：`Idempotency-Key` 请求头
+
+网络超时后重试，最怕"其实已经发出去了又发一遍"。带上 `Idempotency-Key` 即可：
+
+```bash
+curl -X POST https://<域名>/api/v1/send \
+  -H "Authorization: Bearer qwq_live_xxx" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-20261230-0042" \
+  -d '{"group":"sms-notice","to":"13800000000","templateCode":"SMS_123"}'
+```
+
+- 作用域：**同一个 API 密钥** + 同一个键，**24 小时**内有效；键为 1–255 个可见 ASCII 字符。
+- 同键、同请求体再次请求：**不会重发**，原样返回第一次的状态码与响应体，并带响应头 `Idempotent-Replayed: true`（异步请求重放得到同一个 `messageId`）。
+- 同键、不同请求体：**422** `idempotency_key_reused`。
+- 第一次请求还在处理中：**409** `idempotency_in_progress`，稍后再试。
+- 只有**已受理**（产生了消息记录）的请求会占用键；参数 / 权限 / 分组不存在之类的校验错误不占用，修正后可用同一个键重试。
+- 注意：已受理的失败（如 503）也会被原样重放。要在失败后重新发送，请换一个新键，或直接用异步模式让平台自动重试。
+
+### 5.7 一次请求发多种方式（`targets`）
+
+一个调用同时发短信 + 邮件 + 飞书：把目标放进 `targets` 数组（最多 20 个），`strategy` 目前为 `"ALL"`（全部都发，各自独立容灾）。顶层的 `to/subject/content/templateCode/variables` 作为默认值，每个目标可以覆盖。
+
+```json
+{
+  "content": "订单 #42 已支付",
+  "variables": { "order": "42" },
+  "strategy": "ALL",
+  "targets": [
+    { "group": "sms-notice", "to": "13800000000", "templateCode": "SMS_123" },
+    { "template": "order-paid-mail", "to": "alice@example.com" },
+    { "group": "feishu-ops" }
+  ]
+}
+```
+
+响应（每个目标一条结果，与单目标响应结构相同，多一个 `index`）：
+
+```json
+{
+  "success": true,
+  "batchId": "b_…",
+  "strategy": "ALL",
+  "results": [
+    { "index": 0, "success": true, "messageId": "…", "status": "sent", "method": "SMS", "channelId": "…" },
+    { "index": 1, "success": true, "messageId": "…", "status": "sent", "method": "EMAIL", "channelId": "…" },
+    { "index": 2, "success": true, "messageId": "…", "status": "sent", "method": "FEISHU", "channelId": "…" }
+  ]
+}
+```
+
+HTTP 状态：全部成功 200（异步 202）；部分成功 **207**；全部失败时取失败状态（有临时失败则 503）。
+密钥需要拥有**每个目标**的 method 权限，否则整体 403（不会发出任何一条）。单目标的旧写法完全兼容。
 
 ---
 
@@ -248,39 +328,69 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 ```json
 {
   "success": true,
+  "messageId": "cmy...",   // 消息记录 id，可用 GET /api/v1/messages/:id 追踪送达状态
+  "status": "sent",         // 已被服务商受理；送达回执到达后变为 delivered
   "channelId": "cmr...",   // 实际发送所用渠道的内部 ID
   "method": "SMS",          // 分发方式
-  "detail": "..."           // 服务商返回的原始信息（截断，便于排查）
+  "detail": "...",          // 服务商返回的原始信息（截断，便于排查）
+  "attempts": [ ... ]       // 发生了容灾切换时附带各渠道尝试明细
 }
 ```
+
+异步模式返回 **202** `{"success": true, "messageId": "...", "status": "queued"}`。
 
 ### 8.2 失败
 
 ```json
-{ "success": false, "error": "错误说明（中/英）", "detail": "服务商原始返回（可选）" }
+{
+  "success": false,
+  "code": "all_channels_failed",       // 机器可读错误码，见第 9 节
+  "error": "错误说明（中/英）",
+  "detail": "服务商原始返回（可选）",
+  "messageId": "cmy...",               // 进入了分发环节才有
+  "attempts": [                         // 每个渠道的尝试结果
+    { "channel": "火山-主", "provider": "VOLC", "ok": false, "permanent": false,
+      "providerCode": "500", "error": "HTTP 500", "latencyMs": 120 },
+    { "channel": "阿里-备", "provider": "ALIYUN", "ok": false, "permanent": false,
+      "skipped": "rate_limited", "error": "已达限速 100/分钟，已跳过" }
+  ]
+}
 ```
 
-`detail` 在容灾全失败（502）时会汇总各渠道的失败原因，便于逐个排查。
+`attempts[].permanent = true` 表示该失败对这条消息是永久的（换渠道无用），平台已停止尝试；`skipped` 为 `rate_limited`（该渠道本分钟名额已满）、`quota_exhausted`（上游额度用尽 / 暂停发送，见第 18 节）或 `deadline`（整体截止时间已到，未尝试）。
 
 ---
 
 ## 9. 错误码大全
 
-| HTTP | 触发场景 | `error` 文案（示例） |
-|------|----------|----------------------|
-| 400 | 请求体不是合法 JSON | `请求体不是合法 JSON / invalid JSON body` |
-| 400 | 用 `group` 但缺少 `content` | `缺少 content` |
-| 400 | 既没给 `group` 也没给 `template` | `必须提供 group（分组编号）或 template（模板编号）` |
-| 401 | 未带密钥 | `缺少 API 密钥 / missing API key` |
-| 401 | 密钥无效或已停用 | `无效或已停用的密钥 / invalid or disabled key` |
-| 403 | 生产密钥 IP 不在白名单 | `IP 不在白名单 / IP not allowed: <ip>` |
-| 403 | 密钥无该分发方式权限 | `密钥无 <METHOD> 权限` |
-| 404 | 模板不存在或已停用 | `模板不存在或已停用: <code>` |
-| 404 | 分组不存在 | `分组不存在: <code>` |
-| 429 | 超出测试密钥每分钟限速 | `超出测试密钥限速（每分钟 N 次）/ rate limit exceeded (N/min)` |
-| 502 | 分组内**全部**渠道均发送失败 | 视各渠道而定，`detail` 汇总原因 |
+失败响应统一为 `{"success": false, "code": "...", "error": "...", ...}`，**请以 `code` 判断**，`error` 文案可能调整。
 
-> 约定：`2xx` 且 `success:true` 才算受理成功；其余一律读取 `error` 处理。建议客户端对 **429/502** 做指数退避重试，对 **4xx（除 429）** 不重试（属配置/参数问题）。
+| HTTP | `code` | 触发场景 | 建议处理 |
+|------|--------|----------|----------|
+| 400 | `invalid_json` | 请求体不是合法 JSON 对象 | 修正后重发 |
+| 400 | `missing_target` | 没给 `group`/`template`（或 `targets` 为空） | 修正 |
+| 400 | `missing_content` | 用 `group` 发送但缺少 `content` | 修正 |
+| 400 | `too_many_targets` / `unsupported_strategy` | `targets` 超过 20 个 / `strategy` 不是 `ALL` | 修正 |
+| 400 | `invalid_callback_url` | `callbackUrl` 不是公网 http(s) 地址 | 修正 |
+| 400 | `invalid_idempotency_key` | `Idempotency-Key` 格式不对 | 修正 |
+| 401 | `unauthorized` | 未带密钥 / 密钥无效或已停用 | 检查密钥 |
+| 403 | `ip_not_allowed` | 生产密钥 IP 不在白名单 | 加白名单 |
+| 403 | `method_not_allowed` | 密钥无该分发方式权限 | 换密钥或授权 |
+| 404 | `group_not_found` / `template_not_found` | 分组 / 模板编号不存在 | 修正编号 |
+| 409 | `group_disabled` / `template_disabled` | 分组 / 模板已停用 | 后台启用 |
+| 409 | `no_available_channels` | 分组下没有启用的渠道（或模板找不到可用分组） | 后台配置渠道 |
+| 409 | `idempotency_in_progress` | 同一 `Idempotency-Key` 的请求还在处理 | 稍后用同一键重试 |
+| 422 | `idempotency_key_reused` | 同一键用于了不同的请求体 | 换新键 |
+| 422 | `message_rejected` | **永久失败**：收件人无效、内容/模板被拒、签名未审核、黑名单、同号码频控等。平台已停止尝试其他渠道（换渠道只会白白花钱） | **不要重试**，修正参数 |
+| 429 | `rate_limited` | 超出测试密钥每分钟限速 | 退避重试 |
+| 503 | `all_channels_failed` | 分组内所有渠道都**临时**失败（超时、5xx、限流、渠道凭证/余额问题） | 退避重试或改用异步 |
+| 503 | `channels_rate_limited` | 分组内所有渠道本分钟限速名额都已用完 | 稍后重试 |
+| 503 | `channels_quota_exhausted` | 分组内所有渠道都不可用，且至少一个是因为**上游额度用尽 / 暂停发送**（见第 18 节） | 去服务商充值/解封，或稍后重试 |
+| 503 | `deadline_exceeded` | 同步模式超过整体截止时间仍未发出 | 改用异步，或用 `GET /messages/:id` 确认 |
+
+> 约定：`2xx` 且 `success:true` 才算受理成功；其余一律读取 `code`。**503 / 429 可重试，4xx（除 429、409 `idempotency_in_progress`）不要重试**。
+> 旧版本全失败返回 502，现改为 503（服务暂不可用、可重试）；分组 / 模板停用从 400/404 改为 409。
+> 带 `Idempotency-Key` 重试最安全（见 5.6）。
 
 ---
 
@@ -290,9 +400,17 @@ Authorization: Bearer qwq_live_xxxxxxxxxxxxxxxx
 - **生产密钥 IP 白名单**：设置了可信 IP 时，仅这些 IP 的请求被接受，否则 **403**。
   IP 取自 `X-Forwarded-For` 的第一段（回落 `X-Real-IP`），**需部署在可信反向代理之后**才准确。
 - **渠道级限速**：单个渠道可设"每分钟条数"，超出后该渠道被**自动跳过**，交给同组其他渠道。
-- **容灾（自动换渠道）**：一个分组配多个渠道时，按策略（**轮询 / 调用最少**）排序后**逐个尝试**，
-  某渠道失败或已达限速就跳到下一个，直到成功或全部失败。因此单个服务商临时故障不影响送达，
-  且**成功即止，绝不重复发**。
+  计数是数据库里的原子计数器（多副本共享、无"先数再发"的竞态），不会在并发下超发。
+- **调度策略**（分组设置）：
+  - **轮询**：按渠道权重轮流作为首选（轮询指针原子推进，并发请求不会撞到同一个起点）；
+  - **调用最少**：按**近 24 小时**发送量从少到多排序（不是累计总量，新加的渠道不会被长期独占）；
+  - **优先级（主备）**：按渠道"优先级"数字从小到大依次尝试，适合"主通道 + 备用通道"。
+- **上游额度**：服务商侧额度已用尽 / 已暂停发送的渠道（按定期同步的快照）会被自动跳过，见第 18 节。
+- **容灾（自动换渠道）**：按策略排序后**逐个尝试**：
+  - **临时失败**（超时、5xx、服务商限流、该渠道凭证/配置/余额问题）→ 换下一个渠道；
+  - **永久失败**（收件人无效、内容/模板被拒、签名未审核、黑名单）→ **立即停止**，返回 422，不浪费其他渠道；
+  - 无法识别的错误按临时处理。
+  成功即止，绝不主动向多个渠道重复发。（例外：某渠道**超时**后平台会换下一个渠道，若超时的那个其实已经发出，可能出现重复——超时本身无法区分"没发出"和"发出了但没回应"。）
 
 ---
 
@@ -475,19 +593,22 @@ A：`templateCode` 是你在**短信服务商**（火山/阿里/腾讯）后台�
 平台"模板编号（template）"是本系统里的标识。二者无关。`variables` 的键要与服务商模板占位一致。
 
 **Q：怎么确认发送结果？**
-A：响应 `success:true` 即已受理/送达；失败看 `error`（和 `detail`）。后台「日志 → 最近调用记录」
-可逐条查看，支持按分组筛选、导出 Excel。
+A：响应 `success:true` 表示服务商已受理（`status: sent`）；失败看 `code` / `error`（和 `attempts`）。
+是否真正送达看 `GET /api/v1/messages/:id` 的 `status`（配置了服务商回执后会变为 `delivered`），
+或用 `callbackUrl` 接收状态回调（见第 17 节）。后台「日志 → 最近调用记录」也可逐条查看、导出 Excel。
 
 **Q：一条请求会不会重复发送？**
-A：不会。容灾是"前一个失败才试下一个"，成功即停止，绝不向多个渠道重复发。
+A：正常不会。容灾是"前一个失败才试下一个"，成功即停止。唯一的灰区是某渠道**超时**（无法知道对方到底发没发）后切到下一个渠道。
+客户端重试请带 `Idempotency-Key`（见 5.6），平台保证同键只发一次。
 
 **Q：能查某模板需要哪些变量吗？**
 A：能。`GET /api/v1/templates?code=<编号>`，返回里的 `variables` 是变量名清单、
 `variablesJson` 是可直接填值的骨架。
 
-**Q：429 / 502 该怎么处理？**
-A：都建议**指数退避重试**（如 1s、2s、4s）。429 是触发了测试密钥限速（可换生产密钥或调高上限）；
-502 是该分组所有渠道都失败（检查渠道凭证/服务商状态，看 `detail`）。
+**Q：429 / 503 该怎么处理？**
+A：都建议**指数退避重试**（如 1s、2s、4s）。注意重试 503 时要换一个**新的** `Idempotency-Key`（同键会原样重放上次的 503）。
+更省心的做法是直接用异步模式（`"async": true`），由平台按退避自动重试。429 是触发了测试密钥限速（可换生产密钥或调高上限）；
+503 是该分组所有渠道都临时失败 / 限速满 / 超时（看 `attempts` 里每个渠道的原因）。**422 `message_rejected` 不要重试**。
 
 **Q：火山短信报 `RE:0005 模板错误` 怎么办？**
 A：这是火山返回的错误，按优先级排查三点：① `templateCode` 用的是不是**一级模板 `S1T_...`**（别用 S2T/S3T/数字ID，见上文 6.1 节）；
@@ -553,7 +674,7 @@ curl -X POST "https://qwq-message.zeabur.app/api/compat/generic/qwq_live_xxx~ops
 - 通用：成功 `{"success":true}`，失败 `{"success":false,"error":"..."}`
 
 > 认证、IP 白名单、限速、方式权限、容灾等规则与主接口一致：token 里的密钥无效返回 401、
-> 生产密钥非白名单 IP 返回 403、分组不存在返回 404、全部渠道失败返回 502。
+> 生产密钥非白名单 IP 返回 403、分组不存在返回 404、全部渠道失败返回 503（永久失败 422）。
 
 ---
 
@@ -782,6 +903,151 @@ curl -X POST https://<本实例>/api/v1/fax/send \
 | `TELNYX_FAX` | 参考适配器 | ⚠️ | ✅ | 发送按 Telnyx `/v2/faxes` 编写（需 `media_url` 可公开访问）；入站 Ed25519 验签尚未内置，默认拒绝。**接入前须对官方 API 文档逐条复核** |
 
 > 想接别的传真服务商？实现 `src/lib/comm/types.ts` 的 `CommDriver`（`sendFax`/`verifyFaxWebhook`/`parseFaxInbound`），在 `src/lib/comm/registry.ts` 注册即可。详见 `docs/comms-hub-design.md`。
+
+---
+
+## 17. 消息记录、送达回执与状态回调
+
+每次发送的每个目标都会产生一条**消息记录**：状态、每次渠道尝试、服务商消息 id。默认**不保存正文**（隐私优先），接收方只存脱敏值（如 `138****0000`、`a***@example.com`）；异步排队期间的待发载荷加密暂存，到终态后立即清除。记录保留 30 天（`MESSAGE_RETENTION_DAYS`，0 为永久；`MESSAGE_STORE_BODY=true` 可保存正文快照）。
+
+**状态流转**：`queued`（异步排队/等待重试）→ `sending` → `sent`（服务商已受理）→ `delivered`（收到送达回执）；失败为 `failed`，邮件退信为 `bounced`。
+
+### 17.1 查询单条 `GET /api/v1/messages/:id`
+
+只能查询**本密钥**发出的消息。
+
+```json
+{
+  "success": true,
+  "message": {
+    "id": "cmy...", "batchId": null, "status": "delivered", "mode": "async",
+    "method": "SMS", "group": "sms-notice", "template": null, "to": "138****0000",
+    "attempts": 2, "maxAttempts": 6, "nextAttemptAt": null,
+    "channelId": "cmr...", "provider": "ALIYUN", "providerMessageId": "900619746936498440^0",
+    "code": null, "error": null,
+    "createdAt": "...", "sentAt": "...", "deliveredAt": "...", "completedAt": "...",
+    "attemptLog": [
+      { "round": 1, "channelName": "阿里-主", "provider": "ALIYUN", "ok": false, "permanent": false,
+        "code": "isp.SYSTEM_ERROR", "error": "...", "latencyMs": 230, "at": "..." },
+      { "round": 2, "channelName": "阿里-主", "provider": "ALIYUN", "ok": true, "providerMessageId": "...", "at": "..." }
+    ]
+  }
+}
+```
+
+### 17.2 列表 `GET /api/v1/messages`
+
+按创建时间倒序，游标分页。参数：`status`（queued/sending/sent/delivered/failed/bounced）、`method`、`group`、`template`、`batchId`、`since` / `until`（ISO 时间）、`limit`（默认 20，最大 100）、`cursor`（上一页返回的 `nextCursor`）。
+
+```bash
+curl "https://<域名>/api/v1/messages?status=failed&since=2026-12-30T00:00:00Z&limit=50" \
+  -H "Authorization: Bearer qwq_live_xxx"
+# → {"success":true,"count":50,"nextCursor":"cmy...","messages":[ ... ]}
+```
+
+### 17.3 服务商送达回执
+
+在后台「渠道配置 → 编辑渠道」可复制该渠道的**送达回执地址**：
+
+```
+https://<域名>/api/receipts/<渠道id>?token=<每渠道回执令牌>
+```
+
+把它配置到服务商控制台的「状态报告 / 回执推送」处。令牌由服务端密钥派生，不对一律 401。支持的格式：
+
+| 服务商 | 回执格式 | 状态 |
+|--------|----------|------|
+| 阿里云短信 | 状态报告 HTTP 批量推送 `[{biz_id, success, err_code, err_msg, ...}]`，按 `biz_id` 匹配 | 按官方格式实现，待真实账号验证 |
+| 腾讯云短信 | 状态回调 `[{sid, report_status, errmsg, description, ...}]`，按 `sid` 匹配 | 按官方格式实现，待真实账号验证 |
+| 火山引擎短信 | 状态回调（`MessageID` / `Status` / `ErrorCode`，字段名大小写兼容） | **推测格式**，待验证 |
+| 邮件事件 | `{"type":"email.delivered|email.bounced|email.complained","data":{"id":"..."}}` | **推测格式**（Zeabur 等），待验证 |
+| 通用（任意渠道） | `{"providerMessageId":"...","status":"delivered|failed|bounced","code":"...","error":"..."}` 或其数组 | 可用于自建 Webhook 服务回报 |
+
+> 自定义 Webhook 渠道：若你的服务在 JSON 响应里返回 `id` / `messageId`，平台会记为服务商消息 id，之后可用通用格式回报送达状态。
+> 状态只会"向前"变化：已 `delivered` 的不会被迟到的失败回执改回去；`failed` 收到迟到的成功回执会改为 `delivered`。
+
+### 17.4 状态回调（推给你的系统）
+
+发送时带 `callbackUrl`（公网 http/https），消息到达终态（`sent` / `delivered` / `failed` / `bounced`）时平台会 POST：
+
+```json
+{
+  "event": "message.status",
+  "messageId": "cmy...", "batchId": null, "status": "delivered",
+  "method": "SMS", "group": "sms-notice", "template": null, "to": "138****0000",
+  "channelId": "cmr...", "provider": "ALIYUN", "providerMessageId": "...",
+  "code": null, "error": null, "attempts": 1, "occurredAt": "2026-12-30T08:00:00.000Z"
+}
+```
+
+请求头：`X-QWQ-Event: message.status`、`X-QWQ-Delivery: <投递 id>`、`X-QWQ-Signature: t=<unix秒>,v1=<签名>`。
+
+**验签**：`v1 = hex(HMAC_SHA256(key, t + "." + 原始请求体))`，其中 `key` = **你的 API 密钥的 SHA-256 十六进制字符串**（平台不保存全权限密钥明文，所以用它的哈希作签名密钥）。建议同时校验 `t` 与当前时间相差不超过 5 分钟。
+
+```js
+const crypto = require("crypto");
+function verify(apiKey, header, rawBody) {
+  const { t, v1 } = Object.fromEntries(header.split(",").map((kv) => kv.split("=")));
+  if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const key = crypto.createHash("sha256").update(apiKey).digest("hex");
+  const sig = crypto.createHmac("sha256", key).update(`${t}.${rawBody}`).digest("hex");
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(v1));
+}
+```
+
+返回任意 **2xx** 视为成功；否则按指数退避重投（10 秒起、封顶 1 小时，最多 8 次）。同一条消息可能收到多次回调（`sent` 后又 `delivered`），请按 `status` 幂等处理。
+
+---
+
+## 18. 渠道状态与上游额度
+
+平台会定期（默认每 15 分钟，`QUOTA_SYNC_INTERVAL_MS`，0 关闭）从服务商**官方接口**拉取渠道的额度 / 余额，存一份快照（不含任何凭证）；后台「渠道配置」每个渠道行显示状态、剩余 / 总量、同步时间，并有刷新按钮。
+
+| 服务商 | 拉取内容 | 官方接口 | 用尽时是否跳过 |
+|--------|----------|----------|----------------|
+| 腾讯云短信 | 未过期短信套餐包：总量 / 已用 / 剩余 | `DescribeSmsPackageStatistics`（sms 2021-01-11） | 是（有套餐包且剩余为 0） |
+| 微信公众号 | 模板消息接口日调用额度 | `POST /cgi-bin/openapi/quota/get`（`cgi_path=/cgi-bin/message/template/send`） | 是（当日剩余为 0） |
+| 阿里云短信 | 账户可用余额（短信套餐包另计） | BSS `QueryAccountBalance`（2017-12-14，需 RAM 授权 `bss:DescribeAcccount` 类权限） | 否（余额为 0 时仍可能有套餐包 / 信用额度，只告警） |
+| 火山引擎短信、SMTP、Zeabur Email、Webhook、飞书/钉钉/企业微信机器人、Telegram、Photon | — | **上游未提供**（或未能从官方文档核实），显示为 `unsupported` | — |
+
+> 腾讯云 / 微信 / 阿里云三家按官方文档实现，尚未用真实账号验证；查询失败（如权限不足）显示为「查询失败」，保留上次读数，不影响发送。
+
+**状态**：`ok` 正常 · `low` 偏低 · `exhausted` 已用尽 · `paused` 已暂停 · `error` 查询失败 · `unsupported` 上游未提供 · `unknown` 尚未同步。
+偏低阈值：有总量时剩余低于 `QUOTA_LOW_PERCENT`%（默认 10）；无总量时剩余少于 `QUOTA_LOW_REMAINING` 条（默认 100）；金额类低于 `QUOTA_LOW_BALANCE`（默认 10）。
+
+**对发送的影响**：快照为 `exhausted` / `paused` 且在 `QUOTA_STALE_MS`（默认 2 小时）内的渠道，发送时会像本地限速一样被**跳过**，尝试记录里 `skipped: "quota_exhausted"` 并写明原因；分组内全部渠道都不可用时返回 503 `channels_quota_exhausted`。快照过期后不再据此跳过（等下一次同步）。
+
+**低额度告警**：渠道首次进入 `low` / `exhausted` / `paused`（或从偏低恶化为用尽 / 暂停）时，若配置了 `QUOTA_ALERT_WEBHOOK_URL`，平台 POST 一次 `channel.quota_low` 事件（回到正常后才会再次告警），签名同 17.4，签名密钥为 `QUOTA_ALERT_WEBHOOK_SECRET`；后台首页与渠道页也会显示提示。
+
+```json
+{
+  "event": "channel.quota_low", "channelId": "cmr...", "channel": "腾讯-主", "provider": "TENCENT",
+  "group": "sms-notice", "method": "SMS", "status": "low",
+  "limit": 10000, "used": 9400, "remaining": 600, "unit": "条", "label": "短信套餐包剩余",
+  "fetchedAt": "...", "occurredAt": "..."
+}
+```
+
+### 18.1 查询 `GET /api/v1/channels/status`
+
+列出当前密钥有权限的分发方式下的分组、渠道及额度快照（可加 `?group=<分组编号>`）。不返回凭证。
+
+```json
+{
+  "success": true,
+  "groups": [{
+    "code": "sms-notice", "name": "通知短信", "method": "SMS", "strategy": "PRIORITY", "enabled": true,
+    "channels": [
+      { "id": "cmr...", "name": "腾讯-主", "provider": "TENCENT", "enabled": true, "priority": 1, "weight": 1,
+        "rateLimitPerMin": null,
+        "quota": { "supported": true, "status": "low", "label": "短信套餐包剩余", "limit": 10000, "used": 9400,
+                   "remaining": 600, "unit": "条", "error": null, "fetchedAt": "2026-12-30T08:00:00.000Z" } },
+      { "id": "cms...", "name": "火山-备", "provider": "VOLC", "enabled": true, "priority": 2, "weight": 1,
+        "rateLimitPerMin": 300, "quota": { "supported": false, "status": "unsupported" } }
+    ]
+  }]
+}
+```
 
 ---
 

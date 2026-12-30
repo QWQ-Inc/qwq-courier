@@ -65,7 +65,7 @@ export function providerLabel(provider: string, locale: Locale): string {
 }
 
 /** 分组内的渠道调度策略——展示名走 dict.strategies */
-export const STRATEGIES = { ROUND_ROBIN: "轮询", LEAST_USED: "调用最少" } as const;
+export const STRATEGIES = { ROUND_ROBIN: "轮询", LEAST_USED: "调用最少", PRIORITY: "优先级" } as const;
 export type StrategyKey = keyof typeof STRATEGIES;
 export const STRATEGY_KEYS = Object.keys(STRATEGIES) as StrategyKey[];
 

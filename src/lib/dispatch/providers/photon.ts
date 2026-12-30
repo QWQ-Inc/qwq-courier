@@ -1,5 +1,6 @@
 import "server-only";
-import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
+import type { ChannelConfig, DispatchPayload, SendOptions, SendResult } from "../types";
+import { networkFailure, permanentByHttpStatus } from "../classify";
 
 // Photon（photon.codes）统一消息 —— 一个 provider 覆盖 iMessage/SMS/WhatsApp/WhatsApp Business/Telegram/Email。
 // 详见 docs/photon-integration-plan.md。
@@ -27,6 +28,7 @@ async function photonFetch(
   token: string,
   apiVersion: string,
   body: unknown,
+  signal?: AbortSignal,
 ): Promise<{ ok: boolean; status: number; data: unknown }> {
   const res = await fetch(url, {
     method: "POST",
@@ -38,6 +40,7 @@ async function photonFetch(
     body: JSON.stringify(body),
     cache: "no-store",
     redirect: "error",
+    signal,
   });
   const data = await res.json().catch(() => null);
   return { ok: res.ok, status: res.status, data };
@@ -51,7 +54,11 @@ function errText(status: number, data: unknown): string {
   return `HTTP ${status}`;
 }
 
-export async function sendPhoton(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+export async function sendPhoton(
+  config: ChannelConfig,
+  payload: DispatchPayload,
+  opts: SendOptions = {},
+): Promise<SendResult> {
   const projectId = (config.projectId || "").trim();
   const token = (config.apiToken || "").trim();
   if (!projectId) return { ok: false, error: "缺少 projectId / Missing projectId" };
@@ -79,13 +86,13 @@ export async function sendPhoton(config: ChannelConfig, payload: DispatchPayload
       if (!platform) return { ok: false, error: "发起新会话需指定 platform / platform required to start a conversation" };
 
       // --- 发起新会话（端点路径按 REST 约定；接入前对照 openapi.json 核实）---
-      const u = await photonFetch(`${base(projectId)}/users`, token, apiVersion, { handle, platform });
+      const u = await photonFetch(`${base(projectId)}/users`, token, apiVersion, { handle, platform }, opts.signal);
       if (!u.ok) return { ok: false, error: `createOrGetUser: ${errText(u.status, u.data)}`, info: "verify path vs openapi.json" };
       const userId = (u.data as { id?: string } | null)?.id;
       if (!userId) return { ok: false, error: "createOrGetUser 未返回用户 id / no user id returned" };
 
       const participantIds = senderId ? [senderId, userId] : [userId];
-      const s = await photonFetch(`${base(projectId)}/spaces`, token, apiVersion, { platform, participantIds });
+      const s = await photonFetch(`${base(projectId)}/spaces`, token, apiVersion, { platform, participantIds }, opts.signal);
       if (!s.ok) return { ok: false, error: `createOrGetSpace: ${errText(s.status, s.data)}`, info: "verify path vs openapi.json" };
       // 202 = 异步建会话；同步返回时取 id
       targetSpaceId = (s.data as { id?: string } | null)?.id;
@@ -101,14 +108,19 @@ export async function sendPhoton(config: ChannelConfig, payload: DispatchPayload
     // --- 发送（端点已确认）---
     const msgBody: Record<string, unknown> = { spaceId: targetSpaceId, content };
     if (senderId) msgBody.senderId = senderId;
-    const r = await photonFetch(`${base(projectId)}/messages`, token, apiVersion, msgBody);
+    const r = await photonFetch(`${base(projectId)}/messages`, token, apiVersion, msgBody, opts.signal);
     // 202 = 已受理异步投递（成功提交，非已送达）
     if (r.status === 202 || r.ok) {
       const id = (r.data as { id?: string } | null)?.id;
-      return { ok: true, info: id ? `messageId=${id} (accepted/202)` : "accepted" };
+      return { ok: true, info: id ? `messageId=${id} (accepted/202)` : "accepted", providerMessageId: id };
     }
-    return { ok: false, error: errText(r.status, r.data) };
+    return {
+      ok: false,
+      error: errText(r.status, r.data),
+      code: String(r.status),
+      permanent: permanentByHttpStatus(r.status),
+    };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }

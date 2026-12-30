@@ -59,7 +59,7 @@ model ChannelGroup {
   method    String // WEBHOOK | SMS | EMAIL | WECHAT_MP | FEISHU | DINGTALK
   code      String   @unique // 分组编号，API/模板用它定位
   name      String
-  strategy  String   @default("ROUND_ROBIN") // ROUND_ROBIN | LEAST_USED
+  strategy  String   @default("ROUND_ROBIN") // ROUND_ROBIN | LEAST_USED | PRIORITY
   enabled   Boolean  @default(true)
   rrCursor  Int      @default(0) // 轮询指针
   folderId  String? // 纯归类用，不影响发送
@@ -81,6 +81,7 @@ model Channel {
   enabled    Boolean       @default(true)
   weight     Int           @default(1)
   rateLimitPerMin Int? // 发送限速：每分钟最多发多少条，超了自动跳过该渠道
+  priority   Int           @default(0) // PRIORITY 策略的尝试顺序：数字越小越先试
   folderId   String? // 纯归类用，不影响发送
   usageCount Int           @default(0)
   lastUsedAt DateTime?
@@ -248,4 +249,147 @@ model ConnectCode {
   createdAt     DateTime  @default(now())
 
   @@index([expiresAt])
+}
+
+// ======================= 分发可靠性（消息记录 / 异步队列 / 幂等 / 计数器）=======================
+// 新表都带一个暂未使用的可空 tenantId，方便多租户隔离分支合入时直接按它过滤。
+
+/// 一条「发送请求的目标」= 一条消息记录（多目标请求会产生多条，用 batchId 关联）。
+/// 默认不存正文（隐私）；异步模式的待发载荷加密暂存在 payload，终态后立即清空。
+model Message {
+  id                String    @id @default(cuid())
+  tenantId          String?
+  apiKeyId          String?
+  batchId           String? // 多目标请求的批次 id
+  targetIndex       Int? // 在批次里的序号
+  source            String    @default("API") // API | TEST | COMPAT
+  mode              String    @default("SYNC") // SYNC | ASYNC
+  method            String?
+  groupCode         String?
+  templateCode      String?
+  toMasked          String? // 脱敏后的接收方
+  status            String    @default("queued") // queued | sending | sent | delivered | failed | bounced
+  attempts          Int       @default(0) // 已进行的「轮次」（一轮 = 按策略把分组渠道依次试一遍）
+  maxAttempts       Int       @default(1)
+  nextAttemptAt     DateTime?
+  lockedBy          String? // 认领该消息的 worker 实例
+  lockedUntil       DateTime? // 认领租约到期时间（崩溃的 worker 超时后可被他人接手）
+  lockVersion       Int       @default(0) // 乐观锁：认领用 compare-and-set，多副本安全
+  channelId         String? // 最终成功/最后一次尝试的渠道
+  provider          String?
+  providerMessageId String? // 服务商侧消息 id，用于匹配送达回执
+  errorCode         String? // 平台错误码或服务商错误码
+  error             String?
+  payload           String? // 加密的待发载荷（仅异步排队期间）
+  body              String? // 正文快照（仅当 MESSAGE_STORE_BODY=true）
+  callbackUrl       String? // 状态变更回调地址（调用方提供）
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  completedAt       DateTime?
+
+  attemptLog MessageAttempt[]
+
+  @@index([status, nextAttemptAt])
+  @@index([providerMessageId])
+  @@index([apiKeyId, createdAt])
+  @@index([batchId])
+  @@index([createdAt])
+}
+
+/// 每一次「对某个渠道的实际尝试」
+model MessageAttempt {
+  id                String   @id @default(cuid())
+  tenantId          String?
+  messageId         String
+  message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  round             Int      @default(1)
+  channelId         String?
+  channelName       String?
+  provider          String?
+  ok                Boolean
+  permanent         Boolean  @default(false) // 永久失败（换渠道也没用）
+  skipped           String? // rate_limited | deadline
+  errorCode         String?
+  error             String?
+  latencyMs         Int?
+  providerMessageId String?
+  createdAt         DateTime @default(now())
+
+  @@index([messageId])
+}
+
+/// 幂等键：同一 API 密钥 + 同一 Idempotency-Key 24 小时内只处理一次，重放返回同一结果
+model IdempotencyKey {
+  id             String   @id @default(cuid())
+  tenantId       String?
+  apiKeyId       String
+  key            String
+  requestHash    String // 请求体指纹；同键不同请求体 → 422
+  status         String   @default("PROCESSING") // PROCESSING | DONE
+  responseStatus Int?
+  responseBody   String?
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  @@unique([apiKeyId, key])
+  @@index([expiresAt])
+}
+
+/// 通用原子计数器（固定窗口）：渠道限速、近期用量（LEAST_USED）。
+/// 用 INSERT … ON CONFLICT DO UPDATE … RETURNING 原子自增，SQLite 与 Postgres 通用。
+model DispatchCounter {
+  id        String  @id // 例：rl:<channelId>:<分钟> / use:<channelId>:<小时>
+  tenantId  String?
+  kind      String // rl | use
+  subject   String // channelId
+  bucket    Int // 窗口编号（分钟或小时，自 epoch 起）
+  count     Int     @default(0)
+  expiresAt Int // 过期的分钟编号（自 epoch 起），清理用
+
+  @@index([kind, subject, bucket])
+  @@index([expiresAt])
+}
+
+/// 发出的回调：message.status（发给调用方 callbackUrl）、channel.quota_low（发给运营告警地址）。
+/// 带 HMAC 签名，失败指数退避重投
+model WebhookDelivery {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  messageId     String? // channel.* 事件为空
+  apiKeyId      String?
+  url           String
+  event         String    @default("message.status")
+  payload       String
+  status        String    @default("PENDING") // PENDING | DELIVERED | FAILED
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lockedUntil   DateTime?
+  lockVersion   Int       @default(0)
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([messageId])
+}
+
+/// 渠道的上游额度 / 状态快照（从服务商官方接口拉取）。不含任何凭证。
+model ChannelQuota {
+  channelId     String    @id
+  tenantId      String?
+  supported     Boolean   @default(false) // 该服务商是否提供可查询的额度接口
+  status        String    @default("unknown") // ok | low | exhausted | paused | error | unsupported | unknown
+  limitValue    Float? // 总额度（条数 / 金额）
+  used          Float?
+  remaining     Float?
+  unit          String? // 条 | 次/日 | CNY …
+  label         String? // 额度含义说明，如「短信套餐包剩余」「账户可用余额」
+  detail        String? // 精简后的上游返回（JSON，已去除凭证）
+  error         String?
+  fetchedAt     DateTime  @default(now())
+  lowNotifiedAt DateTime? // 已发过低额度告警（回到正常后清空，避免重复告警）
+
+  @@index([status])
 }

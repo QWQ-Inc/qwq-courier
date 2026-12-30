@@ -56,6 +56,8 @@ export async function assertPublicHttpUrl(raw: string): Promise<string | null> {
   if (u.protocol !== "http:" && u.protocol !== "https:") {
     return "仅支持 http/https / only http(s) allowed";
   }
+  // 仅本地开发联调用：非生产环境且显式开启时放行内网目标（生产环境永远无效）
+  if (process.env.NODE_ENV !== "production" && process.env.DEV_ALLOW_PRIVATE_WEBHOOKS === "1") return null;
   const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (!host) return "缺少主机名 / missing host";
   if (host === "localhost" || host.endsWith(".localhost") || host === "metadata.google.internal") {

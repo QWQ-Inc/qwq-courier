@@ -86,5 +86,5 @@ export async function runCompat(
     { to: msg.to, subject: title || undefined, content },
     { source: "API", apiKeyId: apiKey.id, requestIp: getClientIp(req) ?? undefined },
   );
-  return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 502), error: r.error, channelId: r.channelId };
+  return { ok: r.ok, status: r.status ?? (r.ok ? 200 : 503), error: r.error, channelId: r.channelId };
 }

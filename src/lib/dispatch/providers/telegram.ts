@@ -1,5 +1,6 @@
 import "server-only";
-import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
+import type { ChannelConfig, DispatchPayload, SendOptions, SendResult } from "../types";
+import { invalidMessage, networkFailure, telegramPermanent } from "../classify";
 
 // Telegram 官方 Bot API（免费、无第三方）。
 // 发送：POST https://api.telegram.org/bot<token>/sendMessage
@@ -9,15 +10,19 @@ import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
 
 type TgResp = { ok: boolean; description?: string; error_code?: number; result?: { message_id?: number } };
 
-export async function sendTelegram(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+export async function sendTelegram(
+  config: ChannelConfig,
+  payload: DispatchPayload,
+  opts: SendOptions = {},
+): Promise<SendResult> {
   const token = (config.botToken || "").trim();
   if (!token) return { ok: false, error: "缺少 Bot Token / Missing bot token" };
 
   const chatId = (payload.to || config.chatId || "").trim();
-  if (!chatId) return { ok: false, error: "缺少 chat_id（收信人）/ Missing chat_id (recipient)" };
+  if (!chatId) return invalidMessage("缺少 chat_id（收信人）/ Missing chat_id (recipient)");
 
   const text = payload.content ?? "";
-  if (!text) return { ok: false, error: "消息内容为空 / Empty message" };
+  if (!text) return invalidMessage("消息内容为空 / Empty message");
 
   const body: Record<string, unknown> = { chat_id: chatId, text };
   const mode = (config.parseMode || "").trim();
@@ -31,16 +36,25 @@ export async function sendTelegram(config: ChannelConfig, payload: DispatchPaylo
       body: JSON.stringify(body),
       cache: "no-store",
       redirect: "error",
+      signal: opts.signal,
     });
     const data = (await res.json().catch(() => null)) as TgResp | null;
     if (data && data.ok) {
-      return { ok: true, info: `message_id=${data.result?.message_id ?? "?"}` };
+      const mid = data.result?.message_id;
+      return { ok: true, info: `message_id=${mid ?? "?"}`, providerMessageId: mid != null ? String(mid) : undefined };
     }
     // Telegram 的 description 不含 token，可安全回显
     const desc = data?.description || `HTTP ${res.status}`;
-    return { ok: false, error: desc, info: data?.error_code ? `error_code ${data.error_code}` : undefined };
+    const ec = data?.error_code ?? res.status;
+    return {
+      ok: false,
+      error: desc,
+      info: data?.error_code ? `error_code ${data.error_code}` : undefined,
+      code: String(ec),
+      permanent: telegramPermanent(ec, desc),
+    };
   } catch (e) {
     // 注意：不要把包含 token 的 URL 放进错误信息
-    return { ok: false, error: e instanceof Error ? e.message.replace(token, "***") : "请求失败 / request failed" };
+    return networkFailure(e, token);
   }
 }

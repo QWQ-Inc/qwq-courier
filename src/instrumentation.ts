@@ -9,6 +9,16 @@ export async function register() {
   const { bootstrapAuthSecret } = await import("@/lib/secret");
   await bootstrapAuthSecret();
 
+  // 异步发送队列 / 状态回调 / 过期数据清理的后台 worker（构建阶段不启动）
+  if (process.env.NEXT_PHASE !== "phase-production-build") {
+    try {
+      const { startDispatchWorker } = await import("@/lib/dispatch/queue");
+      startDispatchWorker();
+    } catch (e) {
+      console.warn("[QWQCourier] 分发 worker 启动失败：", (e as Error).message);
+    }
+  }
+
   try {
     const { ensureSetupCode } = await import("@/lib/setup-state");
     const code = await ensureSetupCode();

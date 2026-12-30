@@ -1,5 +1,6 @@
 import "server-only";
-import type { ChannelConfig, DispatchPayload, SendResult } from "../types";
+import type { ChannelConfig, DispatchPayload, SendOptions, SendResult } from "../types";
+import { invalidMessage, networkFailure, zeaburEmailPermanent } from "../classify";
 
 // Zeabur Email（官方 REST API）
 // 文档：https://zeabur.com/docs/en-US/email/rest-api
@@ -27,13 +28,17 @@ type ZeaburResp = {
   message?: string;
 };
 
-export async function sendZeaburEmail(config: ChannelConfig, payload: DispatchPayload): Promise<SendResult> {
+export async function sendZeaburEmail(
+  config: ChannelConfig,
+  payload: DispatchPayload,
+  opts: SendOptions = {},
+): Promise<SendResult> {
   const { apiKey, from, replyTo, endpoint } = config;
   if (!apiKey || !from) return { ok: false, error: "Zeabur 邮件配置不完整（需 API Key 与发件人）" };
 
   const to = toList(payload.to);
-  if (to.length === 0) return { ok: false, error: "缺少收件人 / missing recipient" };
-  if (to.length > 50) return { ok: false, error: "收件人不能超过 50 个 / too many recipients (max 50)" };
+  if (to.length === 0) return invalidMessage("缺少收件人 / missing recipient");
+  if (to.length > 50) return invalidMessage("收件人不能超过 50 个 / too many recipients (max 50)");
 
   const body: Record<string, unknown> = {
     from,
@@ -51,16 +56,23 @@ export async function sendZeaburEmail(config: ChannelConfig, payload: DispatchPa
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: opts.signal,
     });
     const data = (await res.json().catch(() => null)) as ZeaburResp | null;
 
     if (!res.ok || data?.error) {
       const msg = data?.message || data?.error || `HTTP ${res.status}`;
-      return { ok: false, error: msg, info: JSON.stringify(data ?? {}) };
+      return {
+        ok: false,
+        error: msg,
+        info: JSON.stringify(data ?? {}),
+        code: data?.error || String(res.status),
+        permanent: zeaburEmailPermanent(res.status, msg),
+      };
     }
     // 正常返回 { id, status: "pending" }
-    return { ok: true, info: JSON.stringify(data ?? {}) };
+    return { ok: true, info: JSON.stringify(data ?? {}), providerMessageId: data?.id || data?.message_id };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "请求失败 / request failed" };
+    return networkFailure(e);
   }
 }

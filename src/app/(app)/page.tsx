@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/dictionaries";
@@ -74,6 +75,10 @@ export default async function DashboardPage() {
     prisma.template.count(),
     prisma.apiKey.count(),
   ]);
+  // 上游额度告警（偏低 / 用尽 / 暂停）
+  const quotaAlertCount = await prisma.channelQuota
+    .count({ where: { status: { in: ["low", "exhausted", "paused"] } } })
+    .catch(() => 0);
 
   const methodStats = byMethodRaw
     .map((m) => ({ method: m.method as MethodKey, count: m._count._all }))
@@ -85,6 +90,12 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader title={d.title} description={interpolate(d.subtitle, { date: dateStr })} />
+
+      {quotaAlertCount > 0 && (
+        <Link href="/channels" className="mb-4 block rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 hover:bg-amber-100">
+          {interpolate(dict.channels.quotaHomeNotice, { n: String(quotaAlertCount) })}
+        </Link>
+      )}
 
       {/* 核心指标 */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
