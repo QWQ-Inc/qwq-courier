@@ -12,7 +12,8 @@ export type SysState = { ok?: boolean; error?: string } | undefined;
 export async function saveSystemConfigAction(_prev: SysState, fd: FormData): Promise<SysState> {
   const user = await requireUser();
   const t = getDictionary(await getLocale()).system;
-  if (user.role === "IAM") return { error: t.errNoPermission };
+  // 系统设置是实例级配置：仅实例管理员（默认租户 OWNER/ADMIN），租户管理员不可改
+  if (!user.instanceAdmin) return { error: t.errNoPermission };
 
   const s = (k: string) => String(fd.get(k) ?? "").trim();
   const role = s("ssoDefaultRole");

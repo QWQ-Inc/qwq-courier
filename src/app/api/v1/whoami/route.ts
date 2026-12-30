@@ -26,6 +26,13 @@ export async function GET(req: Request) {
       prefix: k.keyPrefix,
       createdAt: k.createdAt.toISOString(),
       source: k.connectClient ?? null,
+      allowIam: k.allowIam,
+    },
+    tenant: {
+      id: k.tenant.id,
+      name: k.tenant.name,
+      externalRef: k.tenant.externalRef ?? null,
+      status: k.tenant.status,
     },
     instance: { version: APP_VERSION },
   });

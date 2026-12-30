@@ -9,7 +9,7 @@ import { getLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { IAM_FEATURES, canAccessFeature } from "@/lib/permissions";
 import { METHOD_KEYS, type MethodKey } from "@/lib/constants";
-import { createIamUser } from "@/lib/iam-core";
+import { createIamUser, findSubAccount, iamScopeForUser } from "@/lib/iam-core";
 
 export type FormState = { ok?: boolean; error?: string } | undefined;
 
@@ -39,7 +39,7 @@ export async function createIamAction(_prev: FormState, fd: FormData): Promise<F
   const t = getDictionary(await getLocale()).settings;
   if (user.role === "IAM") return { error: t.errNoPermission };
 
-  const r = await createIamUser(user.id, {
+  const r = await createIamUser(iamScopeForUser(user), {
     username: String(fd.get("username") ?? ""),
     password: String(fd.get("password") ?? ""),
     email: String(fd.get("email") ?? ""),
@@ -114,7 +114,7 @@ export async function updateIamAction(_prev: FormState, fd: FormData): Promise<F
     .map(String)
     .filter((m) => METHOD_KEYS.includes(m as MethodKey));
 
-  const target = await ownSubAccount(user.id, id);
+  const target = await ownSubAccount(user, id);
   if (!target) return { error: t.errNoPermission };
 
   await prisma.user.update({
@@ -127,9 +127,9 @@ export async function updateIamAction(_prev: FormState, fd: FormData): Promise<F
 }
 
 // ---------- 子账号：启停 / 删除 / 重置密码 ----------
-async function ownSubAccount(parentId: string, id: string) {
-  const target = await prisma.user.findUnique({ where: { id } });
-  return target && target.parentId === parentId && target.role === "IAM" ? target : null;
+// 默认租户：只管自己名下的子账号；其他租户：按当前租户管理（见 iam-core IamScope）
+async function ownSubAccount(user: { id: string; activeTenantId: string }, id: string) {
+  return findSubAccount(iamScopeForUser(user), id);
 }
 
 export async function setUserEnabledAction(fd: FormData) {
@@ -137,7 +137,7 @@ export async function setUserEnabledAction(fd: FormData) {
   if (user.role === "IAM") return;
   const id = String(fd.get("id") ?? "");
   const enabled = String(fd.get("enabled") ?? "") === "true";
-  const target = await ownSubAccount(user.id, id);
+  const target = await ownSubAccount(user, id);
   if (target) {
     await prisma.user.update({ where: { id }, data: { status: enabled ? "ACTIVE" : "DISABLED" } });
     await logOperation(user, enabled ? "iam.enable" : "iam.disable", target.username);
@@ -149,7 +149,7 @@ export async function deleteIamAction(fd: FormData) {
   const user = await requireUser();
   if (user.role === "IAM") return;
   const id = String(fd.get("id") ?? "");
-  const target = await ownSubAccount(user.id, id);
+  const target = await ownSubAccount(user, id);
   if (target) {
     await prisma.user.delete({ where: { id } });
     await logOperation(user, "iam.delete", target.username);
@@ -162,7 +162,7 @@ export async function resetIamPasswordAction(fd: FormData) {
   if (user.role === "IAM") return;
   const id = String(fd.get("id") ?? "");
   const password = String(fd.get("password") ?? "");
-  const target = await ownSubAccount(user.id, id);
+  const target = await ownSubAccount(user, id);
   if (password.length >= 6 && target) {
     await prisma.user.update({ where: { id }, data: { passwordHash: hashPassword(password) } });
     await logOperation(user, "iam.reset", target.username);

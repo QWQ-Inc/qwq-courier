@@ -179,6 +179,40 @@ kubectl apply -f k8s/qwq-courier.yaml
 > SQLite 为单写入：清单已固定 `replicas: 1` + `Recreate` 策略 + `ReadWriteOnce` 卷，避免多 Pod 抢挂。
 > 需要水平扩缩/多副本就改用 Postgres。对外暴露按你集群的 Ingress/Gateway 配置（Service 名 `qwq-courier`，端口 80 → 容器 3000）。
 
+## 多租户（作为上游「源站」服务多个工作区）
+
+一个实例可以同时服务多个工作区（例如部署平台为每个工作区开一个租户，类似 AI 网关的源站）：
+每个租户的分组、渠道、模板、文件夹、API 密钥、调用/操作日志、传真、通话彼此隔离，**分组/模板编号在租户内唯一**。
+
+- **单租户部署零变化**：旧数据升级后全部归入「默认租户」（id `default`），界面不显示租户条，接口行为不变。
+- **实例管理员**（默认租户的 OWNER/ADMIN）在后台「租户管理」查看全部租户、进入某租户操作、暂停/恢复；
+  页面顶部的租户条可随时切换当前租户。系统设置、数据迁移仅实例管理员可用。
+- **租户内账号**（租户管理员 `ADMIN` / 子账号 `IAM`）只能看到本租户；租户被暂停后其密钥返回 403、账号无法登录。
+- **外部平台开通/管理租户**：用默认租户里实例管理员签发、开启「允许管理 IAM」的密钥调用
+  `/api/v1/tenants…`（建租户、设方式/配额/限速、签发/轮换密钥、增删改分组/渠道/模板/账号、拉日志、用量与配额）。
+  详见 [API.md 第 17 节](./API.md#17-多租户--源站模式租户管理-api)。
+
+**实现要点（给开发者）**：租户自有表都有 `tenantId` 列（无外键，应用层保证一致）。业务代码通过
+`tenantDb(tenantId)`（`src/lib/tenancy/db.ts`，Prisma 扩展）访问这些表，**自动注入 `tenantId` 过滤与写入**；
+后台用 `requireScope()`、API 用 `keyDb(key)` 拿到作用域客户端。确需跨租户的全局查询（入站 webhook 按渠道 id 定位、
+实例管理员总览、数据迁移、发送引擎里显式带 tenantId 的查询）直接用 `prisma`，并在旁边注释 `tenant: global`。
+测试：`npm test`（node:test + jiti，临时 SQLite；设 `TEST_DATABASE_URL` 可跑 Postgres）。
+
+### PostgreSQL 与多副本
+
+- 切 Postgres：把 `prisma/schema.prisma` 的 `provider` 改为 `"postgresql"`，`DATABASE_URL` 填连接串（`src/lib/db.ts` 自动换适配器）。
+  本次多租户改造已在 PostgreSQL 16 上验证：空库建表、旧库（有数据）升级、全部隔离测试通过。
+- **旧 Postgres 库升级**：分组/模板编号从「全局唯一」改为「租户内唯一」时，`prisma db push` 会因「新增唯一约束」要求
+  `--accept-data-loss`。`npm start` 已先执行幂等的 `prisma/upgrade-tenancy.mjs` 把这一步用等价 SQL 做掉，再 `db push`。
+  手动升级：`npm run db:upgrade`。SQLite 无需额外处理。
+- **多副本部署**（Postgres）：建表/升级不要在每个副本启动时并发执行——用一次性任务跑 `npm run db:upgrade`，
+  副本用 `npm run start:app`（只 `next start`）。另外请：
+  - 显式设置同一个 `AUTH_SECRET`（否则首次启动各副本可能并发自举出不同密钥）；
+  - `COMM_MEDIA_DIR` 指向共享存储（传真/录音文件）。
+- **仍是「每副本」的部分**（进程内计数，多副本时上限 ≈ N × 设定值）：测试密钥每分钟限速、租户 `rateLimitPerMin`、
+  一键连接授权/换码的每 IP 限速。DB 计数、多副本共享的：租户月配额、渠道每分钟发送上限。
+  分组轮询指针 `rrCursor` 为读-改-写，多副本下轮询顺序只是近似均匀（不影响正确性）。
+
 ## 首次设置（安装码 + 恢复码）
 
 部署后第一次打开网站，会进入**首次设置向导**：

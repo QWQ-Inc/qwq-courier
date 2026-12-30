@@ -16,6 +16,12 @@ export async function GET(req: Request) {
       scopes: CONNECT_SCOPES,
     },
     methods: METHOD_KEYS,
+    // 多租户隔离已强制执行：外部平台可按工作区开通租户（缺省该字段 = 未隔离的旧版实例）
+    tenancy: "isolated",
+    tenants: {
+      apiBase: `${base}/api/v1/tenants`,
+      auth: "bearer:allowIam-instance-key",
+    },
   };
   return NextResponse.json(body, {
     headers: { "Cache-Control": "max-age=300", "Content-Type": "application/json; charset=utf-8" },

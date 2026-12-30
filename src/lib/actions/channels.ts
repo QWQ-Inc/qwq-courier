@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { logOperation } from "@/lib/audit";
 import { canUseMethod, canAccessFeature } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
@@ -26,7 +25,7 @@ export async function queryVolcTemplatesAction(input: {
   secretAccessKey?: string;
   region?: string;
 }): Promise<VolcTemplateQuery> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).channels;
   if (!canAccessFeature(user, "channels") || !canUseMethod(user, "SMS")) {
     return { ok: false, error: t.errNoPermission };
@@ -39,7 +38,7 @@ export async function queryVolcTemplatesAction(input: {
   };
   // 表单没填全（如编辑时密钥被隐藏）→ 回落到已保存渠道的凭证
   if ((!creds.accessKeyId || !creds.secretAccessKey) && input.channelId) {
-    const ch = await prisma.channel.findUnique({ where: { id: input.channelId } });
+    const ch = await db.channel.findUnique({ where: { id: input.channelId } });
     if (ch?.provider === "VOLC") {
       try {
         const saved = resolveConfig(ch.config);
@@ -75,13 +74,13 @@ export async function importVolcTemplatesAction(
   items: ImportTemplateInput[],
   groupId: string,
 ): Promise<ImportResult> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).channels;
   if (!canAccessFeature(user, "templates")) return { ok: false, error: t.importNoPerm };
   if (!Array.isArray(items) || items.length === 0) return { ok: false, error: t.importNone };
 
   // 必须绑定到该渠道所在的分组，避免多账号时发送兜底选错分组/账号
-  const group = groupId ? await prisma.channelGroup.findUnique({ where: { id: groupId } }) : null;
+  const group = groupId ? await db.channelGroup.findUnique({ where: { id: groupId } }) : null;
   if (!group || group.method !== "SMS") return { ok: false, error: t.importNoGroup };
 
   let created = 0;
@@ -93,7 +92,7 @@ export async function importVolcTemplatesAction(
       continue;
     }
     // 同一分组内、同一个服务商模板ID只导一次（不同分组/账号可各自导入）
-    const dup = await prisma.template.findFirst({
+    const dup = await db.template.findFirst({
       where: { providerTemplateId, groupId: group.id },
     });
     if (dup) {
@@ -103,14 +102,14 @@ export async function importVolcTemplatesAction(
     // 生成唯一 code：用 S1T 尾段，冲突则追加序号
     const base = `sms_${providerTemplateId.replace(/^S1T_/i, "").slice(0, 12)}`.toLowerCase();
     let code = base;
-    for (let i = 2; await prisma.template.findUnique({ where: { code } }); i++) {
+    for (let i = 2; await db.template.findFirst({ where: { code } }); i++) {
       code = `${base}_${i}`;
     }
     const content = (it.content || "").trim();
     const name = (it.name || "").trim() || content.slice(0, 20) || code;
     const variables = Array.isArray(it.variables) ? it.variables.filter(Boolean) : [];
 
-    await prisma.template.create({
+    await db.template.create({
       data: {
         code,
         name,
@@ -134,7 +133,7 @@ export async function importVolcTemplatesAction(
 // ---------- 分组 ----------
 
 export async function createGroupAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).channels;
   if (!canAccessFeature(user, "channels")) return { error: t.errNoPermission };
 
@@ -148,18 +147,18 @@ export async function createGroupAction(_prev: FormState, fd: FormData): Promise
   if (!name) return { error: t.errName };
   if (!code) return { error: t.errCode };
 
-  if (await prisma.channelGroup.findUnique({ where: { code } })) {
+  if (await db.channelGroup.findFirst({ where: { code } })) {
     return { error: t.errCodeExists };
   }
 
-  await prisma.channelGroup.create({ data: { method, name, code, strategy } });
+  await db.channelGroup.create({ data: { method, name, code, strategy } });
   await logOperation(user, "group.create", `${name} (${code})`);
   revalidatePath("/channels");
   return { ok: true };
 }
 
 export async function updateGroupAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).channels;
   if (!canAccessFeature(user, "channels")) return { error: t.errNoPermission };
 
@@ -172,41 +171,41 @@ export async function updateGroupAction(_prev: FormState, fd: FormData): Promise
   if (!name) return { error: t.errName };
   if (!code) return { error: t.errCode };
 
-  const existing = await prisma.channelGroup.findUnique({ where: { id } });
+  const existing = await db.channelGroup.findUnique({ where: { id } });
   if (!existing) return { error: t.errRequired };
   if (!canUseMethod(user, existing.method)) return { error: t.errNoPermission };
 
-  const other = await prisma.channelGroup.findUnique({ where: { code } });
+  const other = await db.channelGroup.findFirst({ where: { code } });
   if (other && other.id !== id) return { error: t.errCodeExists };
 
-  await prisma.channelGroup.update({ where: { id }, data: { name, code, strategy } });
+  await db.channelGroup.update({ where: { id }, data: { name, code, strategy } });
   await logOperation(user, "group.update", `${name} (${code})`);
   revalidatePath("/channels");
   return { ok: true };
 }
 
 export async function deleteGroupAction(fd: FormData) {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   if (!canAccessFeature(user, "channels")) return;
   const id = String(fd.get("id") ?? "");
   if (id) {
-    const g = await prisma.channelGroup.findUnique({ where: { id } });
+    const g = await db.channelGroup.findUnique({ where: { id } });
     if (!g || !canUseMethod(user, g.method)) return;
-    await prisma.channelGroup.delete({ where: { id } });
+    await db.channelGroup.delete({ where: { id } });
     await logOperation(user, "group.delete", `${g.name} (${g.code})`);
     revalidatePath("/channels");
   }
 }
 
 export async function setGroupEnabledAction(fd: FormData) {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   if (!canAccessFeature(user, "channels")) return;
   const id = String(fd.get("id") ?? "");
   const enabled = String(fd.get("enabled") ?? "") === "true";
   if (id) {
-    const g = await prisma.channelGroup.findUnique({ where: { id } });
+    const g = await db.channelGroup.findUnique({ where: { id } });
     if (!g || !canUseMethod(user, g.method)) return;
-    await prisma.channelGroup.update({ where: { id }, data: { enabled } });
+    await db.channelGroup.update({ where: { id }, data: { enabled } });
     await logOperation(user, enabled ? "group.enable" : "group.disable", `${g.name} (${g.code})`);
     revalidatePath("/channels");
   }
@@ -226,7 +225,7 @@ function collectConfig(fd: FormData, provider: string, t: { errRequired: string 
 }
 
 export async function createChannelAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).channels;
   if (!canAccessFeature(user, "channels")) return { error: t.errNoPermission };
 
@@ -240,14 +239,14 @@ export async function createChannelAction(_prev: FormState, fd: FormData): Promi
   if (!groupId || !provider) return { error: t.errRequired };
   if (!name) return { error: t.errName };
 
-  const group = await prisma.channelGroup.findUnique({ where: { id: groupId } });
+  const group = await db.channelGroup.findUnique({ where: { id: groupId } });
   if (!group) return { error: t.errRequired };
   if (!canUseMethod(user, group.method)) return { error: t.errNoPermission };
 
   const config = collectConfig(fd, provider, t);
   if ("error" in config) return { error: config.error };
 
-  await prisma.channel.create({
+  await db.channel.create({
     data: { groupId, provider, name, weight, rateLimitPerMin, config: serializeConfig(provider, config) },
   });
   await logOperation(user, "channel.create", name);
@@ -256,7 +255,7 @@ export async function createChannelAction(_prev: FormState, fd: FormData): Promi
 }
 
 export async function updateChannelAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).channels;
   if (!canAccessFeature(user, "channels")) return { error: t.errNoPermission };
 
@@ -270,14 +269,14 @@ export async function updateChannelAction(_prev: FormState, fd: FormData): Promi
   if (!id || !provider) return { error: t.errRequired };
   if (!name) return { error: t.errName };
 
-  const existing = await prisma.channel.findUnique({ where: { id }, include: { group: true } });
+  const existing = await db.channel.findUnique({ where: { id }, include: { group: true } });
   if (!existing) return { error: t.errRequired };
   if (!canUseMethod(user, existing.group.method)) return { error: t.errNoPermission };
 
   const config = collectConfig(fd, provider, t);
   if ("error" in config) return { error: config.error };
 
-  await prisma.channel.update({
+  await db.channel.update({
     where: { id },
     data: { name, weight, rateLimitPerMin, config: serializeConfig(provider, config) },
   });
@@ -287,27 +286,27 @@ export async function updateChannelAction(_prev: FormState, fd: FormData): Promi
 }
 
 export async function deleteChannelAction(fd: FormData) {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   if (!canAccessFeature(user, "channels")) return;
   const id = String(fd.get("id") ?? "");
   if (id) {
-    const ch = await prisma.channel.findUnique({ where: { id }, include: { group: true } });
+    const ch = await db.channel.findUnique({ where: { id }, include: { group: true } });
     if (!ch || !canUseMethod(user, ch.group.method)) return;
-    await prisma.channel.delete({ where: { id } });
+    await db.channel.delete({ where: { id } });
     await logOperation(user, "channel.delete", ch.name);
     revalidatePath("/channels");
   }
 }
 
 export async function setChannelEnabledAction(fd: FormData) {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   if (!canAccessFeature(user, "channels")) return;
   const id = String(fd.get("id") ?? "");
   const enabled = String(fd.get("enabled") ?? "") === "true";
   if (id) {
-    const ch = await prisma.channel.findUnique({ where: { id }, include: { group: true } });
+    const ch = await db.channel.findUnique({ where: { id }, include: { group: true } });
     if (!ch || !canUseMethod(user, ch.group.method)) return;
-    await prisma.channel.update({ where: { id }, data: { enabled } });
+    await db.channel.update({ where: { id }, data: { enabled } });
     await logOperation(user, enabled ? "channel.enable" : "channel.disable", ch.name);
     revalidatePath("/channels");
   }

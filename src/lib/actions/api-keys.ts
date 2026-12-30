@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { logOperation } from "@/lib/audit";
 import { canAccessFeature, allowedMethods } from "@/lib/permissions";
 import { generateApiKey, encryptSecret, decryptSecret } from "@/lib/hash";
@@ -29,7 +28,7 @@ function canManageKey(
 }
 
 export async function createApiKeyAction(_prev: KeyFormState, fd: FormData): Promise<KeyFormState> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).apiKeys;
   if (!canAccessFeature(user, "apiKeys")) return { error: t.errNoPermission };
 
@@ -62,7 +61,7 @@ export async function createApiKeyAction(_prev: KeyFormState, fd: FormData): Pro
   }
 
   const gen = generateApiKey(type);
-  await prisma.apiKey.create({
+  await db.apiKey.create({
     data: {
       userId: user.id,
       name,
@@ -87,12 +86,12 @@ export type RevealState = { key?: string; error?: string } | undefined;
 
 /** 查看受限权限密钥的完整明文（全权限密钥不支持） */
 export async function revealApiKeyAction(_prev: RevealState, fd: FormData): Promise<RevealState> {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   const t = getDictionary(await getLocale()).apiKeys;
   if (!canAccessFeature(user, "apiKeys")) return { error: t.errNoPermission };
 
   const id = String(fd.get("id") ?? "");
-  const k = await prisma.apiKey.findUnique({ where: { id } });
+  const k = await db.apiKey.findUnique({ where: { id } });
   if (!k || !canManageKey(user, k)) return { error: t.errCannotReveal };
   if (k.scopeType !== "SCOPED" || !k.keyEnc) return { error: t.errCannotReveal };
 
@@ -104,35 +103,36 @@ export async function revealApiKeyAction(_prev: RevealState, fd: FormData): Prom
 }
 
 export async function deleteApiKeyAction(fd: FormData) {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   if (!canAccessFeature(user, "apiKeys")) return;
   const id = String(fd.get("id") ?? "");
   if (id) {
-    const k = await prisma.apiKey.findUnique({ where: { id } });
+    const k = await db.apiKey.findUnique({ where: { id } });
     if (!k || !canManageKey(user, k)) return; // 不能操作别人的密钥
-    await prisma.apiKey.delete({ where: { id } });
+    await db.apiKey.delete({ where: { id } });
     await logOperation(user, "apikey.delete", k.name);
     revalidatePath("/api-keys");
   }
 }
 
 export async function setApiKeyEnabledAction(fd: FormData) {
-  const user = await requireUser();
+  const { user, db } = await requireScope();
   if (!canAccessFeature(user, "apiKeys")) return;
   const id = String(fd.get("id") ?? "");
   const enabled = String(fd.get("enabled") ?? "") === "true";
   if (id) {
-    const existing = await prisma.apiKey.findUnique({ where: { id } });
+    const existing = await db.apiKey.findUnique({ where: { id } });
     if (!existing || !canManageKey(user, existing)) return; // 不能操作别人的密钥
-    const k = await prisma.apiKey.update({ where: { id }, data: { enabled } });
+    const k = await db.apiKey.update({ where: { id }, data: { enabled } });
     await logOperation(user, enabled ? "apikey.enable" : "apikey.disable", k.name);
     revalidatePath("/api-keys");
   }
 }
 
 export async function setDefaultRateLimitAction(fd: FormData) {
-  const user = await requireUser();
-  if (!canAccessFeature(user, "apiKeys")) return;
+  const { user } = await requireScope();
+  // 测试密钥默认限速是实例级设置：仅实例管理员可改（租户管理员不能影响其他租户）
+  if (!canAccessFeature(user, "apiKeys") || !user.instanceAdmin) return;
   const value = Math.max(0, Number(String(fd.get("value") ?? "").trim()) || 0);
   await setSetting("default_test_rate_limit", value);
   await logOperation(user, "setting.update", `default_test_rate_limit = ${value}`);

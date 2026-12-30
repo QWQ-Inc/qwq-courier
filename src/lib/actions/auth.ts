@@ -4,6 +4,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
+import { getTenant } from "@/lib/tenancy/tenants";
 import { hashPassword, verifyPassword } from "@/lib/hash";
 import { setSession, clearSession } from "@/lib/auth";
 import { getLocale } from "@/lib/i18n/server";
@@ -120,6 +121,9 @@ export async function loginAction(
     return { error: t.errBadCredentials };
   }
   if (user.status !== "ACTIVE") return { error: t.errDisabled };
+  // 所属租户被暂停：租户内账号不能登录（实例管理员所在默认租户不可暂停）
+  const tenant = await getTenant(user.tenantId);
+  if (!tenant || tenant.status !== "ACTIVE") return { error: t.errDisabled };
 
   await setSession({ uid: user.id, role: user.role, name: user.displayName ?? user.username });
 

@@ -1,6 +1,5 @@
-import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
-import { requireFeature } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { allowedMethods } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { TemplatesView, type TemplateDTO } from "@/components/templates/templates-view";
@@ -8,22 +7,22 @@ import type { GroupOpt } from "@/components/templates/template-dialog";
 import type { FolderDTO } from "@/components/folders/folders-ui";
 
 export default async function TemplatesPage() {
-  const user = await requireFeature("templates");
+  const { user, db } = await requireScope("templates");
   const allowed = allowedMethods(user);
   const { dict } = await getI18n();
   const p = dict.pages.templates;
 
   const [templates, groups, folderRows] = await Promise.all([
-    prisma.template.findMany({
+    db.template.findMany({
       where: allowed ? { method: { in: allowed } } : undefined,
       include: { group: true },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.channelGroup.findMany({
+    db.channelGroup.findMany({
       where: allowed ? { method: { in: allowed } } : undefined,
       orderBy: [{ method: "asc" }, { createdAt: "asc" }],
     }),
-    prisma.folder.findMany({ where: { kind: "TEMPLATE" }, orderBy: { createdAt: "asc" } }),
+    db.folder.findMany({ where: { kind: "TEMPLATE" }, orderBy: { createdAt: "asc" } }),
   ]);
   const folders: FolderDTO[] = folderRows.map((f) => ({ id: f.id, name: f.name }));
 

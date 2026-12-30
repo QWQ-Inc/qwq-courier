@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { logOperation } from "@/lib/audit";
 import { canAccessFeature, canUseMethod } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
@@ -13,7 +13,7 @@ export type FaxActionResult =
   | undefined;
 
 export async function sendFaxAction(_prev: FaxActionResult, fd: FormData): Promise<FaxActionResult> {
-  const user = await requireUser();
+  const { user } = await requireScope();
   const t = getDictionary(await getLocale()).fax;
   if (!canAccessFeature(user, "fax") || !canUseMethod(user, "FAX")) {
     return { ok: false, error: "无权限 / no permission" };
@@ -30,6 +30,7 @@ export async function sendFaxAction(_prev: FaxActionResult, fd: FormData): Promi
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const r = await sendFax({
+    tenantId: user.activeTenantId,
     group,
     to,
     from,

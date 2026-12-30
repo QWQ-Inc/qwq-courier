@@ -56,8 +56,10 @@ export async function approveConnectAction(_prev: ConnectState, fd: FormData): P
   if (methods.length === 0) return { error: t.errNoMethod };
 
   const code = randomBytes(32).toString("base64url");
+  // tenant: global —— 显式写入批准人当前所在租户；换码时密钥签发到该租户
   await prisma.connectCode.create({
     data: {
+      tenantId: user.activeTenantId,
       codeHash: sha256hex(code),
       clientName: clientName || "External",
       redirectUri,

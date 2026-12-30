@@ -11,15 +11,33 @@ datasource db {
   provider = "sqlite"
 }
 
+/// 租户（多工作区隔离）：一个 qwq-courier 实例作为「源站」可服务多个外部工作区。
+/// id="default" 为默认租户（实例拥有者所在）；单租户部署下一切数据都在默认租户里，行为与旧版完全一致。
+/// 租户自有数据（分组/渠道/模板/文件夹/密钥/日志/传真/通话/审计）都带 tenantId（无外键，应用层保证一致），
+/// 编号类字段（分组/模板编号）在租户内唯一。
+model Tenant {
+  id               String   @id @default(cuid())
+  name             String
+  externalRef      String?  @unique // 外部平台引用，如 stackenigma:<workspaceId>
+  status           String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  methods          String   @default("[]") // JSON：允许的分发方式；[] = 不限
+  features         String   @default("[]") // JSON：租户内用户可见的后台功能；[] = 不限
+  monthlySendQuota Int? // 每自然月（UTC）成功发送条数上限（仅 API 来源）；空 = 不限
+  rateLimitPerMin  Int? // 租户级发送限速（每分钟请求数，所有密钥合计）；空 = 不限
+  note             String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
 /// 用户（含管理员、Owner、IAM 子账号）
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  username     String    @unique
+  id           String  @id @default(cuid())
+  email        String  @unique
+  username     String  @unique
   passwordHash String? // 仅 SSO 登录的用户可为空
   displayName  String?
-  role         String    @default("OWNER") // OWNER | ADMIN | IAM
-  status       String    @default("ACTIVE") // ACTIVE | DISABLED
+  role         String  @default("OWNER") // OWNER | ADMIN | IAM
+  status       String  @default("ACTIVE") // ACTIVE | DISABLED
 
   // SSO 关联（qwq-sso）
   ssoProvider String?
@@ -31,6 +49,10 @@ model User {
   children    User[]  @relation("UserChildren")
   permissions String  @default("{}") // JSON：该子账号可访问的功能/分发方式
 
+  // 所属租户。默认租户里的 OWNER/ADMIN 是「实例管理员」（可切换/管理全部租户）；
+  // 其他租户里的 ADMIN/IAM 只能看到本租户数据。
+  tenantId String @default("default")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -38,11 +60,13 @@ model User {
   callLogs CallLog[]
 
   @@unique([ssoProvider, ssoSubject])
+  @@index([tenantId])
 }
 
 /// 文件夹（纯归类，不参与发送）：kind 区分归类对象（GROUP/TEMPLATE/CHANNEL）
 model Folder {
   id        String   @id @default(cuid())
+  tenantId  String   @default("default") // 所属租户
   kind      String // GROUP | TEMPLATE | CHANNEL
   name      String
   scopeId   String? // CHANNEL 文件夹归属的分组id；GROUP/TEMPLATE 为空（全局）
@@ -51,13 +75,15 @@ model Folder {
   updatedAt DateTime @updatedAt
 
   @@index([kind, scopeId])
+  @@index([tenantId])
 }
 
 /// 分组（二级）：属于某种分发方式，内含多个渠道
 model ChannelGroup {
   id        String   @id @default(cuid())
+  tenantId  String   @default("default") // 所属租户
   method    String // WEBHOOK | SMS | EMAIL | WECHAT_MP | FEISHU | DINGTALK
-  code      String   @unique // 分组编号，API/模板用它定位
+  code      String // 分组编号（租户内唯一），API/模板用它定位
   name      String
   strategy  String   @default("ROUND_ROBIN") // ROUND_ROBIN | LEAST_USED
   enabled   Boolean  @default(true)
@@ -68,34 +94,40 @@ model ChannelGroup {
 
   channels  Channel[]
   templates Template[]
+
+  @@unique([tenantId, code])
 }
 
 /// 渠道（三级）：一个具体服务商配置，如“火山引擎A”
 model Channel {
-  id         String        @id @default(cuid())
-  groupId    String
-  group      ChannelGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  provider   String // VOLC | ALIYUN | TENCENT | SMTP | ZEABUR_EMAIL | WEBHOOK | WECHAT_MP | FEISHU | DINGTALK
-  name       String
-  config     String        @default("{}") // JSON：密钥/参数
-  enabled    Boolean       @default(true)
-  weight     Int           @default(1)
+  id              String       @id @default(cuid())
+  tenantId        String       @default("default") // 所属租户
+  groupId         String
+  group           ChannelGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  provider        String // VOLC | ALIYUN | TENCENT | SMTP | ZEABUR_EMAIL | WEBHOOK | WECHAT_MP | FEISHU | DINGTALK
+  name            String
+  config          String       @default("{}") // JSON：密钥/参数
+  enabled         Boolean      @default(true)
+  weight          Int          @default(1)
   rateLimitPerMin Int? // 发送限速：每分钟最多发多少条，超了自动跳过该渠道
-  folderId   String? // 纯归类用，不影响发送
-  usageCount Int           @default(0)
-  lastUsedAt DateTime?
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  folderId        String? // 纯归类用，不影响发送
+  usageCount      Int          @default(0)
+  lastUsedAt      DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
   callLogs   CallLog[]
   faxJobs    FaxJob[]
   voiceCalls VoiceCall[]
+
+  @@index([tenantId])
 }
 
 /// 模板：按编号识别并分发
 model Template {
   id                 String        @id @default(cuid())
-  code               String        @unique // 模板编号
+  tenantId           String        @default("default") // 所属租户
+  code               String // 模板编号（租户内唯一）
   name               String
   method             String // 对应分发方式
   groupId            String? // 可选：绑定分组
@@ -109,11 +141,14 @@ model Template {
   enabled            Boolean       @default(true)
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
+
+  @@unique([tenantId, code])
 }
 
 /// API 密钥：测试 / 生产
 model ApiKey {
   id              String    @id @default(cuid())
+  tenantId        String    @default("default") // 所属租户
   userId          String
   user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name            String
@@ -133,11 +168,14 @@ model ApiKey {
   updatedAt       DateTime  @updatedAt
 
   callLogs CallLog[]
+
+  @@index([tenantId])
 }
 
 /// 调用日志：支撑首页统计与测试记录
 model CallLog {
   id           String   @id @default(cuid())
+  tenantId     String   @default("default") // 所属租户
   apiKeyId     String?
   apiKey       ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
   userId       String?
@@ -156,11 +194,13 @@ model CallLog {
 
   @@index([createdAt])
   @@index([method])
+  @@index([tenantId, createdAt])
 }
 
 /// 传真任务（收/发）：媒体文件存文件系统（COMM_MEDIA_DIR），这里只存指针与状态
 model FaxJob {
   id            String   @id @default(cuid())
+  tenantId      String   @default("default") // 所属租户
   direction     String // OUTBOUND | INBOUND
   status        String // QUEUED | SENDING | DELIVERED | FAILED | RECEIVED
   channelId     String?
@@ -181,11 +221,13 @@ model FaxJob {
 
   @@index([createdAt])
   @@index([direction, status])
+  @@index([tenantId, createdAt])
 }
 
 /// 通话记录（CDR）：录音存 COMM_MEDIA_DIR，DB 只存指针与状态。镜像 FaxJob 风格。
 model VoiceCall {
   id             String    @id @default(cuid())
+  tenantId       String    @default("default") // 所属租户
   direction      String // OUTBOUND | INBOUND
   status         String // RINGING | ANSWERED | ENDED | FAILED | NO_ANSWER | BUSY
   channelId      String?
@@ -212,11 +254,13 @@ model VoiceCall {
 
   @@index([createdAt])
   @@index([direction, status])
+  @@index([tenantId, createdAt])
 }
 
 /// 操作记录（审计日志）：谁在什么时候做了什么后台操作
 model AuditLog {
   id        String   @id @default(cuid())
+  tenantId  String   @default("default") // 所属租户
   userId    String?
   userName  String?
   action    String // 操作类型，如 channel.create
@@ -224,6 +268,7 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@index([tenantId, createdAt])
 }
 
 /// 系统设置（键值）：如测试密钥默认限速、SSO 配置等
@@ -236,6 +281,7 @@ model Setting {
 /// 外部平台「一键连接」的一次性授权码（OAuth 2.0 授权码 + PKCE）
 model ConnectCode {
   id            String    @id @default(cuid())
+  tenantId      String    @default("default") // 所属租户
   codeHash      String    @unique // sha256(授权码)，只存哈希
   clientName    String // 外部平台名（client_name）
   redirectUri   String // 回跳地址，换码时须完全一致
@@ -248,4 +294,5 @@ model ConnectCode {
   createdAt     DateTime  @default(now())
 
   @@index([expiresAt])
+  @@index([tenantId])
 }

@@ -9,6 +9,14 @@ export async function register() {
   const { bootstrapAuthSecret } = await import("@/lib/secret");
   await bootstrapAuthSecret();
 
+  // 3) 多租户：确保默认租户存在（旧库升级后全部数据的 tenantId 都是 "default"）
+  try {
+    const { ensureDefaultTenant } = await import("@/lib/tenancy/tenants");
+    await ensureDefaultTenant();
+  } catch (e) {
+    console.warn("[QWQCourier] 默认租户初始化跳过（首次使用时会自动补建）：", (e as Error).message);
+  }
+
   try {
     const { ensureSetupCode } = await import("@/lib/setup-state");
     const code = await ensureSetupCode();

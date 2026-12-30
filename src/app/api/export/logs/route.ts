@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { prisma } from "@/lib/db";
+import { dbFor } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/auth";
 import { canAccessFeature } from "@/lib/permissions";
 import { getI18n } from "@/lib/i18n/server";
@@ -14,6 +14,7 @@ export async function GET(req: Request) {
   if (!user || !canAccessFeature(user, "logs")) {
     return new Response("Unauthorized", { status: 401 });
   }
+  const db = dbFor(user); // 只导出当前租户的日志
 
   const url = new URL(req.url);
   const type = url.searchParams.get("type") === "ops" ? "ops" : "calls";
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
       { header: t.colAction, key: "action", width: 20 },
       { header: t.colTarget, key: "target", width: 40 },
     ];
-    const rows = await prisma.auditLog.findMany({
+    const rows = await db.auditLog.findMany({
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
     });
@@ -62,7 +63,7 @@ export async function GET(req: Request) {
       { header: t.colError, key: "error", width: 40 },
       { header: t.colIp, key: "ip", width: 16 },
     ];
-    const rows = await prisma.callLog.findMany({
+    const rows = await db.callLog.findMany({
       where: group ? { groupCode: group } : undefined,
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,

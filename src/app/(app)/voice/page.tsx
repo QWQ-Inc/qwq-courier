@@ -1,13 +1,12 @@
 import { Download } from "lucide-react";
-import { prisma } from "@/lib/db";
 import { getI18n } from "@/lib/i18n/server";
-import { requireFeature } from "@/lib/auth";
+import { requireScope } from "@/lib/auth";
 import { allowedMethods } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { VoicePhone } from "@/components/voice/voice-phone";
 
 export default async function VoicePage() {
-  const user = await requireFeature("voice");
+  const { user, db } = await requireScope("voice");
   const { locale, dict } = await getI18n();
   const p = dict.pages.voice;
   const t = dict.voice;
@@ -17,8 +16,8 @@ export default async function VoicePage() {
   const canCall = allowed === null || allowed.includes("VOICE");
 
   const [groups, calls] = await Promise.all([
-    prisma.channelGroup.findMany({ where: { method: "VOICE" }, orderBy: { createdAt: "asc" } }),
-    prisma.voiceCall.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
+    db.channelGroup.findMany({ where: { method: "VOICE" }, orderBy: { createdAt: "asc" } }),
+    db.voiceCall.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
   ]);
   const groupOpts = groups.map((g) => ({ code: g.code, name: g.name }));
 
