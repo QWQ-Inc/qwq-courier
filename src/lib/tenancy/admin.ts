@@ -304,11 +304,6 @@ export async function updateKey(ctx: { tenant: TenantRow; db: TenantDb; ownerId:
     if (rl === "bad") return fail(400, "rateLimitPerMin 须为 ≥1 的整数或 null");
     data.rateLimitPerMin = rl;
   }
-  if (has(b, "priority")) {
-    const pr = intOrNull(b.priority, 0);
-    if (pr === "bad" || pr === null) return fail(400, "priority 须为 ≥0 的整数");
-    data.priority = pr;
-  }
   if (has(b, "allowIam")) data.allowIam = b.allowIam === true;
   const updated = await ctx.db.apiKey.update({ where: { id: k.id }, data });
   await audit(ctx.ownerId, "apikey.update", updated.name, ctx.tenant.id);
@@ -553,6 +548,11 @@ export async function updateChannel(
     const rl = intOrNull(b.rateLimitPerMin, 1);
     if (rl === "bad") return fail(400, "rateLimitPerMin 须为 ≥1 的整数或 null");
     data.rateLimitPerMin = rl;
+  }
+  if (has(b, "priority")) {
+    const pr = intOrNull(b.priority, 0);
+    if (pr === "bad" || pr === null) return fail(400, "priority 须为 ≥0 的整数");
+    data.priority = pr;
   }
   if (has(b, "config")) {
     const merged = mergeConfig(c.provider, resolveConfig(c.config), b.config, false);
