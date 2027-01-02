@@ -268,6 +268,22 @@ test("租户管理 API：CRUD、密钥轮换、暂停、配额、机密不回显
   });
   assert.equal(pc.json.channel.config.url, "https://93.184.216.36/c2");
   assert.equal(pc.json.channel.secrets.secret, true);
+  // PATCH priority 改的是渠道本身（曾误写在修改密钥的函数里）
+  const pp = await call(tChannelRoute.PATCH, {
+    method: "PATCH",
+    key: adminKey,
+    params: { ...p, channelId: T.channelId },
+    body: { priority: 7 },
+  });
+  assert.equal(pp.status, 200);
+  assert.equal((await prisma.channel.findUnique({ where: { id: T.channelId } }))?.priority, 7);
+  const badP = await call(tChannelRoute.PATCH, {
+    method: "PATCH",
+    key: adminKey,
+    params: { ...p, channelId: T.channelId },
+    body: { priority: -1 },
+  });
+  assert.equal(badP.status, 400);
 
   // 分组编号在租户内唯一
   const dupG = await call(tGroupsRoute.POST, {
